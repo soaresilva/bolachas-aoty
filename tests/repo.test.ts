@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { importSchema } from "@/lib/contract";
+import { entryPatchSchema, importSchema } from "@/lib/contract";
 import {
   addEntry,
   ensureList,
@@ -382,5 +382,31 @@ describe("fixing a typo by re-importing", () => {
       position: 1, artist: "Ryan Davis and the Roadhouse Band", album: "New Threats from the Soul",
       blurb: "mine", label: "my label", picks: ["t25a2"],
     });
+  });
+});
+
+describe("bandcamp link", () => {
+  const url = "https://geese.bandcamp.com/album/getting-killed";
+  const first = async () => (await getListWithEntries(t.db, 2026))!.shortlist[0];
+
+  it("is empty until set, survives other edits and a re-import, and can be cleared", async () => {
+    await importCandidates(t.db, importSchema.parse(fixture));
+    expect((await first()).bandcamp_url).toBe("");
+    const { id } = await first();
+    await updateEntry(t.db, id, { bandcamp_url: url });
+    await updateEntry(t.db, id, { blurb: "x" });
+    await importCandidates(t.db, importSchema.parse(fixture));
+    expect(await first()).toMatchObject({ bandcamp_url: url, blurb: "x" });
+    await updateEntry(t.db, id, { bandcamp_url: "" });
+    expect((await first()).bandcamp_url).toBe("");
+  });
+
+  it("accepts only https URLs or nothing", () => {
+    for (const ok of ["", url, "https://music.label.com/album/x"]) {
+      expect(entryPatchSchema.safeParse({ bandcamp_url: ok }).success).toBe(true);
+    }
+    for (const bad of ["javascript:alert(1)", "http://geese.bandcamp.com", "geese"]) {
+      expect(entryPatchSchema.safeParse({ bandcamp_url: bad }).success).toBe(false);
+    }
   });
 });

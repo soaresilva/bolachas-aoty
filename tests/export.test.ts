@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { renderWordPressHtml } from "@/lib/export";
-import { paragraphs, pickedTracks } from "@/lib/text";
+import { bandcampLink, paragraphs, pickedTracks } from "@/lib/text";
 import type { Entry, ListWithEntries } from "@/lib/types";
 
 const entry = (over: Partial<Entry>): Entry => ({
   id: 1, status: "ranked", position: 1, spotify_album_id: "a", artist: "Geese", album: "Getting Killed",
   label: "Partisan", release_date: "2026-09-26", cover_url: "https://i.scdn.co/image/x",
-  spotify_url: "https://open.spotify.com/album/a",
+  spotify_url: "https://open.spotify.com/album/a", bandcamp_url: "",
   tracks: [{ id: "t1", name: "Taxes", track_number: 1, duration_ms: 1 }, { id: "t2", name: "Trinidad", track_number: 2, duration_ms: 1 }],
   picks: [], blurb: "", scrobbles: null, listens: null, ...over,
 });
@@ -80,5 +80,24 @@ describe("export with an unnumbered tail", () => {
     expect(html.indexOf("Zed")).toBeLessThan(html.indexOf("Adeline Hotel"));
     expect(html.indexOf("Adeline Hotel")).toBeLessThan(html.indexOf("The Beths"));
     expect(html.match(/font-size:2\.5em/g)).toHaveLength(1);
+  });
+});
+
+describe("album title links to Bandcamp", () => {
+  const url = "https://geese.bandcamp.com/album/getting-killed";
+
+  it("prefers the stored page, falls back to a Bandcamp main link, else none", () => {
+    expect(bandcampLink(entry({ bandcamp_url: url }))).toBe(url);
+    expect(bandcampLink(entry({ spotify_url: url }))).toBe(url);
+    expect(bandcampLink(entry({}))).toBeNull();
+  });
+
+  it("links the title in the WordPress export, escaped, and leaves others plain", () => {
+    const html = renderWordPressHtml(list([
+      entry({ bandcamp_url: `${url}?a=1&b="2"` }),
+      entry({ id: 2, position: 2, album: "Bleeds" }),
+    ]));
+    expect(html).toContain(`<em><a href="${url}?a=1&amp;b=&quot;2&quot;">Getting Killed</a></em>`);
+    expect(html).toContain("<em>Bleeds</em>");
   });
 });

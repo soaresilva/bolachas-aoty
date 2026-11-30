@@ -8,7 +8,7 @@ admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
   - a drag-and-drop ranked list (with up/down buttons and "move to #N" too)
   - a shortlist of candidates sorted by how much you listened to them
   - Spotify search, to add albums: it only offers full albums released in the list's year (no singles, EPs or compilations). A pasted Spotify album link adds any release.
-  - a per-album editor for label, key tracks and text
+  - a per-album editor for label, Bandcamp page, key tracks and text. The album title on the public page links to the Bandcamp page (spotify-curator's `aoty_bandcamp.py` fills these in for a whole list)
   - a draft preview and a publish toggle
   - an "Export for WordPress" HTML file
 

@@ -20,6 +20,13 @@ export function pickedTracks<T extends { id: string }>(tracks: T[], picks: strin
   return picks.map((p) => tracks.find((t) => t.id === p)).filter((t): t is T => !!t);
 }
 
+/** Where the album title links: its Bandcamp page, or null for plain text.
+ * An album that isn't on Spotify already has Bandcamp as its main link. */
+export function bandcampLink(e: { bandcamp_url: string; spotify_url: string }): string | null {
+  if (e.bandcamp_url) return e.bandcamp_url;
+  return linkSite(e.spotify_url) === "Bandcamp" ? e.spotify_url : null;
+}
+
 /** The admin's links box: one "Label | URL" per line. A line without a
  * label uses the URL's site. */
 export function parseLinks(text: string): { label: string; url: string }[] {

@@ -1,5 +1,5 @@
 import { splitNumbering } from "./layout";
-import { escapeHtml, paragraphs, pickedTracks, trackUrl } from "./text";
+import { bandcampLink, escapeHtml, paragraphs, pickedTracks, trackUrl } from "./text";
 import type { ListWithEntries } from "./types";
 
 // A self-contained HTML version of the list for a WordPress post: paste the
@@ -19,6 +19,8 @@ export function renderWordPressHtml(list: ListWithEntries): string {
     const picks = pickedTracks(e.tracks, e.picks)
       .map((t) => `<a href="${trackUrl(t.id)}">${escapeHtml(t.name)}</a>`)
       .join(" · ");
+    const bandcamp = bandcampLink(e);
+    const title = bandcamp ? `<a href="${escapeHtml(bandcamp)}">${escapeHtml(e.album)}</a>` : escapeHtml(e.album);
     const alt = escapeHtml(`${e.artist} - ${e.album} cover`);
     return [
       `<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin:0 0 40px">`,
@@ -26,7 +28,7 @@ export function renderWordPressHtml(list: ListWithEntries): string {
       `<div style="flex:1;min-width:240px">`,
       unnumbered ? "" : `<p style="font-size:2.5em;font-weight:800;line-height:1;margin:0 0 8px">${e.position}</p>`,
       `<h3 style="margin:0">${escapeHtml(e.artist)}</h3>`,
-      `<p style="margin:0;font-size:1.25em"><em>${escapeHtml(e.album)}</em></p>`,
+      `<p style="margin:0;font-size:1.25em"><em>${title}</em></p>`,
       e.label ? `<p style="margin:4px 0 0;opacity:.7">${escapeHtml(e.label)}</p>` : "",
       picks ? `<p style="margin:12px 0 0">Key tracks: ${picks}</p>` : "",
       e.blurb ? p(e.blurb) : "",

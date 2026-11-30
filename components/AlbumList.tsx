@@ -1,5 +1,5 @@
 import { splitNumbering, splitRanked } from "@/lib/layout";
-import { linkSite, paragraphs, pickedTracks, trackUrl } from "@/lib/text";
+import { bandcampLink, linkSite, paragraphs, pickedTracks, trackUrl } from "@/lib/text";
 import type { ListWithEntries } from "@/lib/types";
 import { SiteShell } from "./SiteShell";
 
@@ -40,6 +40,7 @@ function Cover({ e, compact = false }: { e: Entry; compact?: boolean }) {
 
 function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: boolean; numbered?: boolean }) {
   const picks = pickedTracks(e.tracks, e.picks);
+  const bandcamp = bandcampLink(e);
   return (
     <div className="min-w-0">
       {numbered && (
@@ -51,7 +52,15 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
         </p>
       )}
       <h2 className={`${numbered ? (compact ? "mt-3" : "mt-4") : "mt-0"} ${compact ? "text-2xl" : "text-3xl"} font-extrabold tracking-tight`}>{e.artist}</h2>
-      <p className={`mt-1 ${compact ? "text-lg" : "text-xl"} italic text-ink`}>{e.album}</p>
+      <p className={`mt-1 ${compact ? "text-lg" : "text-xl"} italic text-ink`}>
+        {bandcamp ? (
+          <a href={bandcamp} className="underline decoration-1 underline-offset-4 hover:text-navy" title={`${e.album} on Bandcamp`}>
+            {e.album}
+          </a>
+        ) : (
+          e.album
+        )}
+      </p>
       {e.label && <p className="mt-3 text-sm font-bold uppercase tracking-wider text-ink/80">{e.label}</p>}
       {picks.length > 0 && (
         <ul className="mt-5 flex flex-wrap gap-2" aria-label="Key tracks">

@@ -380,6 +380,7 @@ function EntryRow({
 function EntryEditor({ entry, busy, run, onDone }: { entry: Entry; busy: boolean; run: RunFn; onDone: () => void }) {
   const [label, setLabel] = useState(entry.label);
   const [blurb, setBlurb] = useState(entry.blurb);
+  const [bandcamp, setBandcamp] = useState(entry.bandcamp_url);
   const [pick1, setPick1] = useState(entry.picks[0] ?? "");
   const [pick2, setPick2] = useState(entry.picks[1] ?? "");
   const picks = [pick1, pick2].filter(Boolean);
@@ -387,7 +388,7 @@ function EntryEditor({ entry, busy, run, onDone }: { entry: Entry; busy: boolean
 
   const save = () =>
     run(async () => {
-      await api(`/api/admin/entries/${entry.id}`, { method: "PATCH", body: { label, blurb, picks } });
+      await api(`/api/admin/entries/${entry.id}`, { method: "PATCH", body: { label, blurb, picks, bandcamp_url: bandcamp.trim() } });
       onDone();
     });
 
@@ -410,6 +411,10 @@ function EntryEditor({ entry, busy, run, onDone }: { entry: Entry; busy: boolean
       <label className="block sm:col-span-2">
         <span className="text-sm text-zinc-400">Label</span>
         <input className={input} value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      <label className="block sm:col-span-2">
+        <span className="text-sm text-zinc-400">Bandcamp page (the album title links to it)</span>
+        <input className={input} type="url" placeholder="https://artist.bandcamp.com/album/title" value={bandcamp} onChange={(e) => setBandcamp(e.target.value)} />
       </label>
       {trackSelect(pick1, setPick1, "Key track 1")}
       {trackSelect(pick2, setPick2, "Key track 2")}

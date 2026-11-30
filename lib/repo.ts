@@ -8,7 +8,7 @@ export class Invalid extends Error {}
 
 const ENTRY_FIELDS = [
   "id", "status", "position", "spotify_album_id", "artist", "album", "label", "release_date",
-  "cover_url", "spotify_url", "tracks", "picks", "blurb", "scrobbles", "listens",
+  "cover_url", "spotify_url", "bandcamp_url", "tracks", "picks", "blurb", "scrobbles", "listens",
 ];
 const ENTRY_COLUMNS = ENTRY_FIELDS.join(", ");
 
@@ -130,7 +130,7 @@ export async function placeEntry(db: Db, id: number, place: number | "shortlist"
 export async function updateEntry(
   db: Db,
   id: number,
-  patch: { blurb?: string; label?: string; picks?: string[] },
+  patch: { blurb?: string; label?: string; picks?: string[]; bandcamp_url?: string },
 ) {
   const entry = await entryWithList(db, id);
   if (patch.picks) {
@@ -139,8 +139,11 @@ export async function updateEntry(
     if (patch.picks.some((p) => !ids.has(p))) throw new Invalid("pick is not a track on this album");
   }
   await db.query(
-    "UPDATE entries SET blurb = $2, label = $3, picks = $4::jsonb, updated_at = now() WHERE id = $1",
-    [id, patch.blurb ?? entry.blurb, patch.label ?? entry.label, JSON.stringify(patch.picks ?? entry.picks)],
+    "UPDATE entries SET blurb = $2, label = $3, picks = $4::jsonb, bandcamp_url = $5, updated_at = now() WHERE id = $1",
+    [
+      id, patch.blurb ?? entry.blurb, patch.label ?? entry.label, JSON.stringify(patch.picks ?? entry.picks),
+      patch.bandcamp_url ?? entry.bandcamp_url,
+    ],
   );
   return entry.year;
 }

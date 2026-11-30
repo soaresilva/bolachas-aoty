@@ -13,6 +13,7 @@ export type Entry = {
   release_date: string;
   cover_url: string;
   spotify_url: string;
+  bandcamp_url: string;
   tracks: Track[];
   picks: string[];
   blurb: string;

@@ -80,6 +80,9 @@ export const entryPatchSchema = z
     blurb: z.string().max(5000),
     label: z.string().max(200),
     picks: z.array(z.string().min(1)).max(2),
+    // Any https URL, not only *.bandcamp.com: labels put Bandcamp on their
+    // own domains. '' removes the link.
+    bandcamp_url: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]),
   })
   .partial()
   .strict();
