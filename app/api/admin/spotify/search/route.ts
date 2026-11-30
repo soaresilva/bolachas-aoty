@@ -1,8 +1,10 @@
-import { adminRoute } from "@/lib/api";
+import { adminRoute, parseYear } from "@/lib/api";
 import { searchAlbums } from "@/lib/spotify";
 
 export const GET = adminRoute(async (request) => {
-  const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const params = new URL(request.url).searchParams;
+  const q = params.get("q")?.trim() ?? "";
+  const year = parseYear(params.get("year") ?? "");
   if (!q) return Response.json({ hits: [] });
-  return Response.json({ hits: await searchAlbums(q) });
+  return Response.json({ hits: await searchAlbums(q, year) });
 });

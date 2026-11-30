@@ -1,6 +1,9 @@
 /** The year the site features: where / redirects, and what /admin opens by default. */
 export const FEATURED_YEAR = Number(process.env.FEATURED_YEAR || 2026);
 
+/** The throwaway year `npm run smoke` writes to. The only list that can be deleted. */
+export const SCRATCH_YEAR = 2099;
+
 /** The year an admin page edits: ?year=2025, else the featured year. */
 export function adminYear(raw: string | string[] | undefined): number {
   const year = Number(Array.isArray(raw) ? raw[0] : raw);

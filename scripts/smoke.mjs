@@ -5,7 +5,8 @@
 //   SMOKE_URL=http://localhost:3100 ADMIN_PASSWORD=... AOTY_IMPORT_TOKEN=... npm run smoke
 //
 // Read-only checks always run. Write checks use a throwaway year (2099, left
-// unpublished) and run on localhost, or anywhere with SMOKE_WRITE=1.
+// unpublished, deleted at the end) and run on localhost, or anywhere with
+// SMOKE_WRITE=1.
 import { readFileSync } from "node:fs";
 
 const base = (process.env.SMOKE_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -43,34 +44,49 @@ if (!write) {
   const admin = (path, method = "GET", body) =>
     get(path, { method, headers: { cookie, "content-type": "application/json" }, body: body && JSON.stringify(body) });
 
-  const fixture = JSON.parse(readFileSync(new URL("../contracts/fixtures/aoty_import_v1.json", import.meta.url), "utf8"));
-  const imported = await get("/api/admin/import", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...fixture, year: YEAR }),
-  });
-  check("bearer import accepted", imported.status === 200, await imported.clone().text());
+  // Search must only offer full albums of the list's year (reads Spotify, writes nothing).
+  const search = await admin("/api/admin/spotify/search?year=2025&q=geese");
+  const { hits = [] } = await search.json();
+  check(
+    "search returns only albums of the year",
+    hits.length > 0 && hits.every((h) => h.album_type === "album" && h.release_date.startsWith("2025")),
+    `${search.status} ${JSON.stringify(hits.map((h) => [h.album_type, h.release_date]))}`,
+  );
 
-  const list = await (await admin(`/api/admin/lists/${YEAR}`)).json();
-  const ids = [...list.ranked, ...list.shortlist].map((e) => e.id);
-  for (const [i, id] of ids.entries()) await admin(`/api/admin/entries/${id}/place`, "POST", { place: i + 1 });
-  check("reorder accepted", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: [...ids].reverse() })).status === 200);
-  check("stale reorder refused", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: ids.slice(1) })).status === 400);
+  // The finally removes the scratch list even when a check throws.
+  try {
+    const fixture = JSON.parse(readFileSync(new URL("../contracts/fixtures/aoty_import_v1.json", import.meta.url), "utf8"));
+    const imported = await get("/api/admin/import", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...fixture, year: YEAR }),
+    });
+    check("bearer import accepted", imported.status === 200, await imported.clone().text());
 
-  // Freshness: every edit must show on the very first public request after it.
-  await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: true });
-  for (const n of [1, 2, 3]) {
-    const marker = `smoke-${Date.now()}-${n}`;
-    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { intro: marker });
-    const html = await (await get(`/${YEAR}`)).text();
-    check(`edit ${n} visible on the first request`, html.includes(marker));
+    const list = await (await admin(`/api/admin/lists/${YEAR}`)).json();
+    const ids = [...list.ranked, ...list.shortlist].map((e) => e.id);
+    for (const [i, id] of ids.entries()) await admin(`/api/admin/entries/${id}/place`, "POST", { place: i + 1 });
+    check("reorder accepted", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: [...ids].reverse() })).status === 200);
+    check("stale reorder refused", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: ids.slice(1) })).status === 400);
+
+    // Freshness: every edit must show on the very first public request after it.
+    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: true });
+    for (const n of [1, 2, 3]) {
+      const marker = `smoke-${Date.now()}-${n}`;
+      await admin(`/api/admin/lists/${YEAR}`, "PATCH", { intro: marker });
+      const html = await (await get(`/${YEAR}`)).text();
+      check(`edit ${n} visible on the first request`, html.includes(marker));
+    }
+    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: false });
+    const hidden = await (await get(`/${YEAR}`)).text();
+    check("unpublished list hides its albums", !hidden.includes(fixture.candidates[0].album) && hidden.includes("No list here"));
+
+    const exported = await admin(`/api/admin/lists/${YEAR}/export`);
+    check("WordPress export downloads", exported.status === 200 && /attachment/.test(exported.headers.get("content-disposition") ?? ""));
+  } finally {
+    const removed = await admin(`/api/admin/lists/${YEAR}`, "DELETE");
+    check("scratch list deleted", removed.status === 200, String(removed.status));
   }
-  await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: false });
-  const hidden = await (await get(`/${YEAR}`)).text();
-  check("unpublished list hides its albums", !hidden.includes(fixture.candidates[0].album) && hidden.includes("No list here"));
-
-  const exported = await admin(`/api/admin/lists/${YEAR}/export`);
-  check("WordPress export downloads", exported.status === 200 && /attachment/.test(exported.headers.get("content-disposition") ?? ""));
 }
 
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");

@@ -54,20 +54,67 @@ describe("getAlbum", () => {
 describe("searchAlbums", () => {
   it("maps hits with the smallest cover, reusing one token", async () => {
     const { fn, calls } = fakeFetch({ "/search": { albums: { items: [album, null] } } });
-    expect(await searchAlbums("geese", fn)).toEqual([
+    expect(await searchAlbums("geese", 2026, fn)).toEqual([
       { id: ID, name: "Getting Killed", artist: "Geese", release_date: "2026-09-26", album_type: "album", image: "small" },
     ]);
-    await searchAlbums("geese", fn);
+    await searchAlbums("geese", 2026, fn);
     expect(calls.filter((c) => c.includes("accounts.spotify.com"))).toHaveLength(1);
   });
+  it("asks for the year and keeps only full albums released in it", async () => {
+    const { fn, calls } = fakeFetch({
+      "/search": {
+        albums: {
+          items: [
+            { ...album, id: "single", album_type: "single" },
+            { ...album, id: "compilation", album_type: "compilation" },
+            { ...album, id: "last-year", release_date: "2025-12-31" },
+            { ...album, id: "keeper", release_date: "2026" },
+          ],
+          next: null,
+        },
+      },
+    });
+    expect((await searchAlbums("geese", 2026, fn)).map((h) => h.id)).toEqual(["keeper"]);
+    const searches = calls.filter((c) => c.includes("/search"));
+    expect(searches).toHaveLength(1);
+    expect(new URL(searches[0]).searchParams.get("q")).toBe("geese year:2026");
+  });
+
+  /** Search pages where only `albumsPerPage` of the 10 results are albums. */
+  function pages(albumsPerPage: number) {
+    const offsets: number[] = [];
+    const fn = (async (url: string) => {
+      if (url.includes("accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
+      const offset = Number(new URL(url).searchParams.get("offset"));
+      offsets.push(offset);
+      const items = Array.from({ length: 10 }, (_, i) => ({
+        ...album, id: `${offset + i}`, album_type: i < albumsPerPage ? "album" : "single",
+      }));
+      return Response.json({ albums: { items, next: "more" } });
+    }) as unknown as typeof fetch;
+    return { fn, offsets };
+  }
+
+  it("pages past singles until it has ten albums", async () => {
+    const { fn, offsets } = pages(4);
+    expect(await searchAlbums("wednesday", 2026, fn)).toHaveLength(10);
+    expect(offsets).toEqual([0, 10, 20]);
+  });
+
+  it("gives up after five pages", async () => {
+    const { fn, offsets } = pages(1);
+    expect(await searchAlbums("wednesday", 2026, fn)).toHaveLength(5);
+    expect(offsets).toEqual([0, 10, 20, 30, 40]);
+  });
+
   it("a pasted album link looks that album up directly", async () => {
     const { fn, calls } = fakeFetch({ [`/albums/${ID}`]: album });
-    const hits = await searchAlbums(`https://open.spotify.com/album/${ID}`, fn);
+    const hits = await searchAlbums(`https://open.spotify.com/album/${ID}`, 2025, fn);
     expect(hits.map((h) => h.id)).toEqual([ID]);
     expect(calls.some((c) => c.includes("/search"))).toBe(false);
   });
   it("fails loudly without credentials", async () => {
     vi.stubEnv("SPOTIFY_CLIENT_ID", "");
-    await expect(searchAlbums("x", fakeFetch({}).fn)).rejects.toThrow(/SPOTIFY_CLIENT_ID/);
+    await expect(searchAlbums("x", 2026, fakeFetch({}).fn)).rejects.toThrow(/SPOTIFY_CLIENT_ID/);
   });
 });

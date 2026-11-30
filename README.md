@@ -7,7 +7,7 @@ admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
 - **Admin:** `/admin`, behind a single password. It opens the featured year; `/admin?year=2025` (or the year links in the header) edits another. It has:
   - a drag-and-drop ranked list (with up/down buttons and "move to #N" too)
   - a shortlist of candidates sorted by how much you listened to them
-  - Spotify search, to add any album
+  - Spotify search, to add albums: it only offers full albums released in the list's year (no singles, EPs or compilations). A pasted Spotify album link adds any release.
   - a per-album editor for label, key tracks and text
   - a draft preview and a publish toggle
   - an "Export for WordPress" HTML file
@@ -101,7 +101,7 @@ What's covered:
 
 Test files run one at a time (`fileParallelism: false` in `vitest.config.mts`): each DB suite starts its own PGlite, and several at once got OOM-killed on the Pi.
 
-`scripts/smoke.mjs` is the slower end-to-end check, run before shipping and against production after a deploy. It exercises auth refusals, every edit, publish/unpublish, and that the public page shows each change on the very first request. On a non-local URL it only reads unless `SMOKE_WRITE=1`.
+`scripts/smoke.mjs` is the slower end-to-end check, run before shipping and against production after a deploy. It exercises auth refusals, the album search filter, every edit, publish/unpublish, and that the public page shows each change on the very first request. On a non-local URL it only reads unless `SMOKE_WRITE=1`. Write checks use a scratch 2099 list and delete it at the end; `DELETE /api/admin/lists/2099` is the only delete there is (any other year is refused).
 
 ## Import contract (v1 and v2)
 

@@ -69,15 +69,39 @@ export function albumIdFromLink(text: string) {
   return /(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?album\/|spotify:album:)([A-Za-z0-9]{22})/.exec(text)?.[1] ?? null;
 }
 
-export async function searchAlbums(query: string, fetchFn = fetch): Promise<SearchHit[]> {
+const PAGE = 10; // the most Spotify returns per search request
+const MAX_PAGES = 5;
+
+/** Full albums released in `year` that match the query. Spotify can filter a
+ * search by year but not by album type, and singles (EPs count as singles)
+ * often outnumber albums many times over, so this pages through the results
+ * until it has a screenful of albums or runs out of pages.
+ *
+ * A pasted album link is a choice already made: it finds that release,
+ * whatever its type or year. */
+export async function searchAlbums(query: string, year: number, fetchFn = fetch): Promise<SearchHit[]> {
   const linked = albumIdFromLink(query);
   if (linked) {
     const a: SpotifyAlbum = await get(`/albums/${linked}?market=${market()}`, fetchFn);
     return [toHit(a)];
   }
-  const params = new URLSearchParams({ q: query, type: "album", limit: "10", market: market() });
-  const data = await get(`/search?${params}`, fetchFn);
-  return (data.albums?.items ?? []).filter(Boolean).map(toHit);
+  const hits = new Map<string, SearchHit>();
+  for (let page = 0; page < MAX_PAGES && hits.size < PAGE; page++) {
+    const params = new URLSearchParams({
+      q: `${query} year:${year}`,
+      type: "album",
+      limit: String(PAGE),
+      offset: String(page * PAGE),
+      market: market(),
+    });
+    const data = await get(`/search?${params}`, fetchFn);
+    const items: (SpotifyAlbum | null)[] = data.albums?.items ?? [];
+    for (const a of items) {
+      if (a && a.album_type === "album" && a.release_date.startsWith(`${year}`)) hits.set(a.id, toHit(a));
+    }
+    if (!data.albums?.next) break;
+  }
+  return [...hits.values()].slice(0, PAGE);
 }
 
 function toHit(a: SpotifyAlbum): SearchHit {

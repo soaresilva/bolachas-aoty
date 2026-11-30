@@ -6,7 +6,7 @@ import { POST as place } from "@/app/api/admin/entries/[id]/place/route";
 import { POST as importRoute } from "@/app/api/admin/import/route";
 import { GET as exportRoute } from "@/app/api/admin/lists/[year]/export/route";
 import { POST as order } from "@/app/api/admin/lists/[year]/order/route";
-import { GET as getList, PATCH as patchList } from "@/app/api/admin/lists/[year]/route";
+import { DELETE as deleteList, GET as getList, PATCH as patchList } from "@/app/api/admin/lists/[year]/route";
 import { SESSION_COOKIE, createSession } from "@/lib/auth";
 import { setDb } from "@/lib/db";
 import { fixture, fixtureV2, testDb } from "./helpers";
@@ -54,6 +54,7 @@ describe("auth on every admin route", () => {
     const anon = { cookie: "" };
     expect((await getList(req(undefined, anon), year)).status).toBe(401);
     expect((await patchList(req({ published: true }, anon), year)).status).toBe(401);
+    expect((await deleteList(req(undefined, anon), year)).status).toBe(401);
     expect((await order(req({ ids: [] }, anon), year)).status).toBe(401);
     expect((await place(req({ place: 1 }, anon), entry(1))).status).toBe(401);
     expect((await patchEntry(req({ blurb: "x" }, anon), entry(1))).status).toBe(401);
@@ -133,5 +134,25 @@ describe("ranked import", () => {
     const bad = structuredClone(fixtureV2);
     bad.candidates[1].rank = 5;
     expect((await importRoute(req(bad, { authorization: "Bearer tok" }), {})).status).toBe(400);
+  });
+});
+
+describe("deleting a list", () => {
+  const scratch = { params: Promise.resolve({ year: "2099" }) };
+  const rows = async (sql: string) => (await t.db.query(sql)).length;
+
+  it("removes the scratch list and its entries, and nothing else", async () => {
+    await seed();
+    await importRoute(req({ ...fixture, year: 2099 }, { authorization: "Bearer tok" }), {});
+    expect((await deleteList(req(), scratch)).status).toBe(200);
+    expect(await rows("SELECT 1 FROM lists WHERE year = 2099")).toBe(0);
+    expect(await rows("SELECT 1 FROM entries")).toBe(fixture.candidates.length);
+    expect((await deleteList(req(), scratch)).status).toBe(404);
+  });
+
+  it("refuses any real year", async () => {
+    await seed();
+    expect((await deleteList(req(), year)).status).toBe(400);
+    expect(await rows("SELECT 1 FROM entries")).toBe(fixture.candidates.length);
   });
 });

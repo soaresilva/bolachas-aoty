@@ -62,6 +62,12 @@ export async function updateList(
   return (await getList(db, year))!;
 }
 
+/** Removes a list and, by cascade, its entries. */
+export async function deleteList(db: Db, year: number) {
+  const rows = await db.query("DELETE FROM lists WHERE year = $1 RETURNING id", [year]);
+  if (rows.length === 0) throw new NotFound(`no list for ${year}`);
+}
+
 async function rankedOrder(db: Db, listId: number): Promise<number[]> {
   const rows = await db.query<{ id: number }>(
     "SELECT id FROM entries WHERE list_id = $1 AND status = 'ranked' ORDER BY position",

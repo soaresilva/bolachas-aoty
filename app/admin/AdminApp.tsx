@@ -437,7 +437,7 @@ function AddAlbum({ year, busy, run }: { year: number; busy: boolean; run: RunFn
     setSearching(true);
     setError(null);
     try {
-      setHits((await api(`/api/admin/spotify/search?q=${encodeURIComponent(q)}`)).hits);
+      setHits((await api(`/api/admin/spotify/search?year=${year}&q=${encodeURIComponent(q)}`)).hits);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -448,6 +448,9 @@ function AddAlbum({ year, busy, run }: { year: number; busy: boolean; run: RunFn
   return (
     <section>
       <h2 className="text-lg font-semibold">Add an album</h2>
+      <p className="mt-1 text-sm text-zinc-500">
+        Searches albums released in {year}, no singles or EPs. A pasted Spotify link finds any release.
+      </p>
       <form onSubmit={search} className="mt-3 flex gap-2">
         <input className={input} placeholder="Artist and/or album, or a Spotify album link" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className={button} disabled={searching || !q.trim()}>Search</button>
@@ -478,7 +481,7 @@ function AddAlbum({ year, busy, run }: { year: number; busy: boolean; run: RunFn
               </button>
             </li>
           ))}
-          {hits.length === 0 && <li className="py-3 text-sm text-zinc-500">No results.</li>}
+          {hits.length === 0 && <li className="py-3 text-sm text-zinc-500">No {year} albums found.</li>}
         </ul>
       )}
     </section>
