@@ -24,7 +24,7 @@ type Entry = ListWithEntries["ranked"][number];
 
 function Cover({ e, compact = false }: { e: Entry; compact?: boolean }) {
   return (
-    <a href={e.spotify_url} className={`block self-start ${compact ? "sm:max-w-[260px]" : ""}`} aria-label={`${e.artist}, ${e.album} on ${linkSite(e.spotify_url)}`}>
+    <a href={e.spotify_url} className={`block self-start ${compact ? "mx-auto sm:max-w-[260px]" : ""}`} aria-label={`${e.artist}, ${e.album} on ${linkSite(e.spotify_url)}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- Spotify's and Bandcamp's CDNs serve sized covers already */}
       <img
         src={e.cover_url}
@@ -42,7 +42,7 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
   const picks = pickedTracks(e.tracks, e.picks);
   const bandcamp = bandcampLink(e);
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${compact ? "text-center" : ""}`}>
       {numbered && (
         <p
           className={`${compact ? "text-4xl" : "text-6xl"} font-extrabold leading-none tracking-tighter tabular-nums text-navy`}
@@ -63,7 +63,7 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
       </p>
       {e.label && <p className="mt-3 text-sm font-bold uppercase tracking-wider text-ink/80">{e.label}</p>}
       {picks.length > 0 && (
-        <ul className="mt-5 flex flex-wrap gap-2" aria-label="Key tracks">
+        <ul className={`mt-5 flex flex-wrap gap-2 ${compact ? "justify-center" : ""}`} aria-label="Key tracks">
           {picks.map((t) => (
             <li key={t.id}>
               {/* bolachas.org's button: black with the blue accent */}
@@ -78,7 +78,7 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
           ))}
         </ul>
       )}
-      {e.blurb && <Text text={e.blurb} className={`mt-5 max-w-prose space-y-4 ${compact ? "text-base" : "text-lg"} leading-relaxed`} />}
+      {e.blurb && <Text text={e.blurb} className={`mt-5 max-w-prose space-y-4 ${compact ? "mx-auto text-base" : "text-lg"} leading-relaxed`} />}
     </div>
   );
 }
