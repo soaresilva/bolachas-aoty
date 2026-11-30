@@ -1,5 +1,5 @@
 import { splitNumbering } from "./layout";
-import { bandcampLink, escapeHtml, paragraphs, pickedTracks, trackUrl } from "./text";
+import { bandcampLink, escapeHtml, linkSite, paragraphs, pickedTracks, trackUrl } from "./text";
 import type { ListWithEntries } from "./types";
 
 // A self-contained HTML version of the list for a WordPress post: paste the
@@ -20,11 +20,11 @@ export function renderWordPressHtml(list: ListWithEntries): string {
       .map((t) => `<a href="${trackUrl(t.id)}">${escapeHtml(t.name)}</a>`)
       .join(" · ");
     const bandcamp = bandcampLink(e);
-    const title = bandcamp ? `<a href="${escapeHtml(bandcamp)}">${escapeHtml(e.album)}</a>` : escapeHtml(e.album);
+    const title = bandcamp ? `<a href="${escapeHtml(bandcamp)}" target="_blank" rel="noopener">${escapeHtml(e.album)}</a>` : escapeHtml(e.album);
     const alt = escapeHtml(`${e.artist} - ${e.album} cover`);
     return [
       `<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin:0 0 40px">`,
-      `<a href="${escapeHtml(e.spotify_url)}"><img src="${escapeHtml(e.cover_url)}" alt="${alt}" width="240" height="240" style="width:240px;height:240px;object-fit:cover;border-radius:4px" loading="lazy"></a>`,
+      `<a href="${escapeHtml(e.spotify_url)}"${linkSite(e.spotify_url) === "Bandcamp" ? ' target="_blank" rel="noopener"' : ""}><img src="${escapeHtml(e.cover_url)}" alt="${alt}" width="240" height="240" style="width:240px;height:240px;object-fit:cover;border-radius:4px" loading="lazy"></a>`,
       `<div style="flex:1;min-width:240px">`,
       unnumbered ? "" : `<p style="font-size:2.5em;font-weight:800;line-height:1;margin:0 0 8px">${e.position}</p>`,
       `<h3 style="margin:0">${escapeHtml(e.artist)}</h3>`,

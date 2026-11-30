@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { AlbumList } from "@/components/AlbumList";
 import { renderWordPressHtml } from "@/lib/export";
 import { bandcampLink, paragraphs, pickedTracks } from "@/lib/text";
 import type { Entry, ListWithEntries } from "@/lib/types";
@@ -97,7 +100,29 @@ describe("album title links to Bandcamp", () => {
       entry({ bandcamp_url: `${url}?a=1&b="2"` }),
       entry({ id: 2, position: 2, album: "Bleeds" }),
     ]));
-    expect(html).toContain(`<em><a href="${url}?a=1&amp;b=&quot;2&quot;">Getting Killed</a></em>`);
+    expect(html).toContain(`<em><a href="${url}?a=1&amp;b=&quot;2&quot;" target="_blank" rel="noopener">Getting Killed</a></em>`);
     expect(html).toContain("<em>Bleeds</em>");
+  });
+});
+
+describe("Bandcamp links open in a new tab", () => {
+  const url = "https://geese.bandcamp.com/album/getting-killed";
+  const page = (e: Entry) => renderToStaticMarkup(createElement(AlbumList, { list: list([e]) }));
+  const anchors = (html: string, href: string) => html.match(new RegExp(`<a href="${href}"[^>]*>`, "g")) ?? [];
+
+  it("on the title, leaving the Spotify cover and tracks in the same tab", () => {
+    const html = page(entry({ bandcamp_url: url, picks: ["t1"] }));
+    expect(anchors(html, url)).toHaveLength(1);
+    expect(anchors(html, url)[0]).toContain('target="_blank" rel="noopener"');
+    expect(anchors(html, "https://open.spotify.com/album/a")[0]).not.toContain("target=");
+    expect(anchors(html, "https://open.spotify.com/track/t1")[0]).not.toContain("target=");
+  });
+
+  it("on the cover too when the album's main link is Bandcamp, in the page and the export", () => {
+    const e = entry({ spotify_url: url });
+    for (const html of [page(e), renderWordPressHtml(list([e]))]) {
+      expect(anchors(html, url)).toHaveLength(2);
+      for (const a of anchors(html, url)) expect(a).toContain('target="_blank"');
+    }
   });
 });

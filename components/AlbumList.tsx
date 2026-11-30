@@ -1,5 +1,5 @@
 import { splitNumbering, splitRanked } from "@/lib/layout";
-import { bandcampLink, linkSite, paragraphs, pickedTracks, trackUrl } from "@/lib/text";
+import { bandcampLink, linkSite, newTabForBandcamp, paragraphs, pickedTracks, trackUrl } from "@/lib/text";
 import type { ListWithEntries } from "@/lib/types";
 import { SiteShell } from "./SiteShell";
 
@@ -24,7 +24,7 @@ type Entry = ListWithEntries["ranked"][number];
 
 function Cover({ e, compact = false }: { e: Entry; compact?: boolean }) {
   return (
-    <a href={e.spotify_url} className={`block self-start ${compact ? "mx-auto sm:max-w-[260px]" : ""}`} aria-label={`${e.artist}, ${e.album} on ${linkSite(e.spotify_url)}`}>
+    <a href={e.spotify_url} {...newTabForBandcamp(e.spotify_url)} className={`block self-start ${compact ? "mx-auto sm:max-w-[260px]" : ""}`} aria-label={`${e.artist}, ${e.album} on ${linkSite(e.spotify_url)}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- Spotify's and Bandcamp's CDNs serve sized covers already */}
       <img
         src={e.cover_url}
@@ -54,7 +54,7 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
       <h2 className={`${numbered ? (compact ? "mt-3" : "mt-4") : "mt-0"} ${compact ? "text-2xl" : "text-3xl"} font-extrabold tracking-tight`}>{e.artist}</h2>
       <p className={`mt-1 ${compact ? "text-lg" : "text-xl"} italic text-ink`}>
         {bandcamp ? (
-          <a href={bandcamp} className="underline decoration-1 underline-offset-4 hover:text-navy" title={`${e.album} on Bandcamp`}>
+          <a href={bandcamp} target="_blank" rel="noopener" className="underline decoration-1 underline-offset-4 hover:text-navy" title={`${e.album} on Bandcamp`}>
             {e.album}
           </a>
         ) : (

@@ -27,6 +27,11 @@ export function bandcampLink(e: { bandcamp_url: string; spotify_url: string }): 
   return linkSite(e.spotify_url) === "Bandcamp" ? e.spotify_url : null;
 }
 
+/** Link attributes for an album link: Bandcamp pages open in a new tab. */
+export function newTabForBandcamp(url: string) {
+  return linkSite(url) === "Bandcamp" ? ({ target: "_blank", rel: "noopener" } as const) : {};
+}
+
 /** The admin's links box: one "Label | URL" per line. A line without a
  * label uses the URL's site. */
 export function parseLinks(text: string): { label: string; url: string }[] {
