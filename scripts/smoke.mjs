@@ -29,7 +29,12 @@ check(
   "import refuses a wrong token",
   (await get("/api/admin/import", { method: "POST", headers: { authorization: "Bearer wrong" }, body: "{}" })).status === 401,
 );
-check("login page renders", (await get("/admin/login")).status === 200);
+const page = await get("/admin/login");
+check("login page renders", page.status === 200);
+check(
+  "security headers are sent",
+  page.headers.get("x-frame-options") === "DENY" && /frame-ancestors 'none'/.test(page.headers.get("content-security-policy") ?? ""),
+);
 
 if (!write) {
   console.log("(read-only run; set SMOKE_WRITE=1 to exercise edits)");

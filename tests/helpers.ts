@@ -21,7 +21,7 @@ export async function testDb() {
   await pg.exec(SCHEMA);
   return {
     db: wrap(pg),
-    reset: () => pg.exec("TRUNCATE entries, lists RESTART IDENTITY CASCADE"),
+    reset: () => pg.exec("TRUNCATE entries, lists, login_attempts RESTART IDENTITY CASCADE"),
     close: () => pg.close(),
   };
 }

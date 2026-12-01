@@ -54,6 +54,8 @@ aoty_seed.py                                 POST /api/admin/import  (Bearer AOT
 
 Changing the password or the secret logs out every existing session.
 
+Ten wrong passwords from one address within 15 minutes block further attempts from it until the window passes (`lib/login-limit.ts`). Every response carries a Content-Security-Policy and X-Frame-Options (`lib/security-headers.ts`); adding a third-party script, frame or font means updating the policy there.
+
 ## Deploy
 
 1. Push this repo to GitHub (`soaresilva/bolachas-aoty`).
@@ -98,6 +100,7 @@ What's covered:
 - `tests/repo.test.ts`: every repository operation against the real schema. Placement and reordering keep positions at 1..N, stale orders are refused, a re-import preserves your edits and dismissals, imports are all-or-nothing, a ranked import sets the order and refuses bad ranks, and the schema enforces at most two picks.
 - `tests/routes.test.ts`: every admin route refuses unauthenticated requests, the import token opens only the import route, the full admin flow works end to end, and bad input returns 400s and 404s.
 - `tests/auth.test.ts`, `tests/spotify.test.ts`, `tests/export.test.ts`, `tests/text.test.ts`: sessions, the Spotify client, HTML escaping in the WordPress export, link labels and the admin's `?year`.
+- `tests/security-headers.test.ts`: the headers cover every path and `eval` is allowed only in development.
 
 Test files run one at a time (`fileParallelism: false` in `vitest.config.mts`): each DB suite starts its own PGlite, and several at once got OOM-killed on the Pi.
 

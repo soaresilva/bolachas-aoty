@@ -52,3 +52,13 @@ ALTER TABLE lists ADD COLUMN IF NOT EXISTS unranked_after integer CHECK (unranke
 
 -- The album's Bandcamp page, linked from its title. '' when it has none.
 ALTER TABLE entries ADD COLUMN IF NOT EXISTS bandcamp_url text NOT NULL DEFAULT '';
+
+-- Recent admin login attempts that did not succeed, per client address, for the
+-- limit in lib/login-limit.ts. Rows older than the window are pruned on use.
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id  serial PRIMARY KEY,
+  ip  text NOT NULL,
+  at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS login_attempts_ip_at ON login_attempts (ip, at);

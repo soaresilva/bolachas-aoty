@@ -9,6 +9,7 @@ import { POST as order } from "@/app/api/admin/lists/[year]/order/route";
 import { DELETE as deleteList, GET as getList, PATCH as patchList } from "@/app/api/admin/lists/[year]/route";
 import { SESSION_COOKIE, createSession } from "@/lib/auth";
 import { setDb } from "@/lib/db";
+import { LOGIN_LIMIT, LOGIN_WINDOW_MINUTES } from "@/lib/login-limit";
 import { fixture, fixtureV2, testDb } from "./helpers";
 
 let t: Awaited<ReturnType<typeof testDb>>;
@@ -71,8 +72,13 @@ describe("auth on every admin route", () => {
 });
 
 describe("login", () => {
-  const form = (password: string) =>
-    new Request("http://test/api/auth/login", { method: "POST", body: new URLSearchParams({ password }) });
+  const form = (password: string, ip = "203.0.113.1") =>
+    new Request("http://test/api/auth/login", {
+      method: "POST",
+      headers: { "x-forwarded-for": ip },
+      body: new URLSearchParams({ password }),
+    });
+  const location = async (password: string, ip?: string) => (await login(form(password, ip))).headers.get("location");
 
   it("sets the session cookie on the right password", async () => {
     const res = await login(form("pw-for-tests"));
@@ -85,6 +91,38 @@ describe("login", () => {
     const res = await login(form("nope"));
     expect(res.headers.get("location")).toBe("/admin/login?error=1");
     expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  it(
+    "refuses even the right password after too many wrong ones, from that address only",
+    async () => {
+      for (let i = 0; i < LOGIN_LIMIT; i++) expect(await location("nope")).toBe("/admin/login?error=1");
+      const blocked = await login(form("pw-for-tests"));
+      expect(blocked.headers.get("location")).toBe("/admin/login?error=slow");
+      expect(blocked.headers.get("set-cookie")).toBeNull();
+      expect(await location("pw-for-tests", "198.51.100.7")).toBe("/admin");
+
+      // Once the window has passed the address may try again.
+      await t.db.query("UPDATE login_attempts SET at = now() - make_interval(mins => $1)", [LOGIN_WINDOW_MINUTES + 1]);
+      expect(await location("pw-for-tests")).toBe("/admin");
+    },
+    30_000,
+  );
+
+  it(
+    "holds the limit against parallel guesses",
+    async () => {
+      const results = await Promise.all(Array.from({ length: LOGIN_LIMIT * 3 }, () => location("nope")));
+      expect(results.filter((r) => r === "/admin/login?error=1").length).toBeLessThanOrEqual(LOGIN_LIMIT);
+      expect(results).toContain("/admin/login?error=slow");
+    },
+    30_000,
+  );
+
+  it("a successful login forgets that address's failures", async () => {
+    await location("nope");
+    await location("pw-for-tests");
+    expect(await t.db.query("SELECT 1 FROM login_attempts")).toHaveLength(0);
   });
 });
 
