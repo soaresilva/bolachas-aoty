@@ -20,11 +20,12 @@ export function pickedTracks<T extends { id: string }>(tracks: T[], picks: strin
   return picks.map((p) => tracks.find((t) => t.id === p)).filter((t): t is T => !!t);
 }
 
-/** Where the album title links: its Bandcamp page, or null for plain text.
- * An album that isn't on Spotify already has Bandcamp as its main link. */
-export function bandcampLink(e: { bandcamp_url: string; spotify_url: string }): string | null {
+/** Where the album title links: its Bandcamp page, else its main link when
+ * that is Spotify or Bandcamp (an album that isn't on Spotify), else null for
+ * plain text. */
+export function titleLink(e: { bandcamp_url: string; spotify_url: string }): string | null {
   if (e.bandcamp_url) return e.bandcamp_url;
-  return linkSite(e.spotify_url) === "Bandcamp" ? e.spotify_url : null;
+  return ["Spotify", "Bandcamp"].includes(linkSite(e.spotify_url)) ? e.spotify_url : null;
 }
 
 /** Link attributes for an album link: Bandcamp pages open in a new tab. */

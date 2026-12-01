@@ -1,5 +1,5 @@
 import { splitNumbering } from "./layout";
-import { bandcampLink, escapeHtml, linkSite, paragraphs, pickedTracks, trackUrl } from "./text";
+import { escapeHtml, linkSite, paragraphs, pickedTracks, titleLink, trackUrl } from "./text";
 import type { ListWithEntries } from "./types";
 
 // A self-contained HTML version of the list for a WordPress post: paste the
@@ -19,8 +19,9 @@ export function renderWordPressHtml(list: ListWithEntries): string {
     const picks = pickedTracks(e.tracks, e.picks)
       .map((t) => `<a href="${trackUrl(t.id)}">${escapeHtml(t.name)}</a>`)
       .join(" · ");
-    const bandcamp = bandcampLink(e);
-    const title = bandcamp ? `<a href="${escapeHtml(bandcamp)}" target="_blank" rel="noopener">${escapeHtml(e.album)}</a>` : escapeHtml(e.album);
+    const link = titleLink(e);
+    const newTab = link && linkSite(link) === "Bandcamp" ? ' target="_blank" rel="noopener"' : "";
+    const title = link ? `<a href="${escapeHtml(link)}"${newTab}>${escapeHtml(e.album)}</a>` : escapeHtml(e.album);
     const alt = escapeHtml(`${e.artist} - ${e.album} cover`);
     return [
       `<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin:0 0 40px">`,

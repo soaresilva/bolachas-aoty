@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AlbumList } from "@/components/AlbumList";
 import { renderWordPressHtml } from "@/lib/export";
-import { bandcampLink, paragraphs, pickedTracks } from "@/lib/text";
+import { paragraphs, pickedTracks, titleLink } from "@/lib/text";
 import type { Entry, ListWithEntries } from "@/lib/types";
 
 const entry = (over: Partial<Entry>): Entry => ({
@@ -42,7 +42,7 @@ describe("renderWordPressHtml", () => {
     expect(html.indexOf("Geese")).toBeLessThan(html.indexOf("Ratboys"));
     expect(html).toContain("<p>Intro here.</p>");
     expect(html).toContain(">1</p>");
-    expect(html).toContain("<em>Getting Killed</em>");
+    expect(html).toContain(`<em><a href="https://open.spotify.com/album/a">Getting Killed</a></em>`);
     expect(html).toContain("Partisan");
     expect(html).toContain('Key tracks: <a href="https://open.spotify.com/track/t2">Trinidad</a>');
     expect(html).toContain("<p>One.</p>\n<p>Two</p>");
@@ -86,22 +86,33 @@ describe("export with an unnumbered tail", () => {
   });
 });
 
-describe("album title links to Bandcamp", () => {
+describe("album title link", () => {
   const url = "https://geese.bandcamp.com/album/getting-killed";
+  const spotify = "https://open.spotify.com/album/a";
 
-  it("prefers the stored page, falls back to a Bandcamp main link, else none", () => {
-    expect(bandcampLink(entry({ bandcamp_url: url }))).toBe(url);
-    expect(bandcampLink(entry({ spotify_url: url }))).toBe(url);
-    expect(bandcampLink(entry({}))).toBeNull();
+  it("is the Bandcamp page, else the Spotify or Bandcamp main link, else none", () => {
+    expect(titleLink(entry({ bandcamp_url: url }))).toBe(url);
+    expect(titleLink(entry({ spotify_url: url }))).toBe(url);
+    expect(titleLink(entry({}))).toBe(spotify);
+    expect(titleLink(entry({ spotify_url: "https://www.deezer.com/album/1" }))).toBeNull();
+    expect(titleLink(entry({ spotify_url: "" }))).toBeNull();
   });
 
-  it("links the title in the WordPress export, escaped, and leaves others plain", () => {
+  it("links the title in the WordPress export, escaped, with Spotify in the same tab", () => {
     const html = renderWordPressHtml(list([
       entry({ bandcamp_url: `${url}?a=1&b="2"` }),
       entry({ id: 2, position: 2, album: "Bleeds" }),
+      entry({ id: 3, position: 3, album: "Elsewhere", spotify_url: "https://www.deezer.com/album/1" }),
     ]));
     expect(html).toContain(`<em><a href="${url}?a=1&amp;b=&quot;2&quot;" target="_blank" rel="noopener">Getting Killed</a></em>`);
-    expect(html).toContain("<em>Bleeds</em>");
+    expect(html).toContain(`<em><a href="${spotify}">Bleeds</a></em>`);
+    expect(html).toContain("<em>Elsewhere</em>");
+  });
+
+  it("falls back to Spotify on the public page, in the same tab", () => {
+    const html = renderToStaticMarkup(createElement(AlbumList, { list: list([entry({})]) }));
+    expect(html).toMatch(new RegExp(`<a href="${spotify}"[^>]*title="Getting Killed on Spotify">Getting Killed</a>`));
+    expect(html).not.toContain("target=");
   });
 });
 
