@@ -8,7 +8,7 @@ import { getAlbum } from "@/lib/spotify";
 // isn't public).
 export const POST = adminRoute(async (request, ctx: RouteContext<"/api/admin/lists/[year]/entries">) => {
   const year = parseYear((await ctx.params).year);
-  const { spotify_album_id } = addSchema.parse(await request.json());
-  const entry = await addEntry(getDb(), year, await getAlbum(spotify_album_id));
+  const { spotify_album_id, view } = addSchema.parse(await request.json());
+  const entry = await addEntry(getDb(), year, await getAlbum(spotify_album_id), { later: view === "today" });
   return Response.json(entry);
 });

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AlbumList } from "@/components/AlbumList";
-import { adminYear } from "@/lib/config";
+import { adminView, adminYear } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { ensureList, getListWithEntries } from "@/lib/repo";
 import { requireAdminPage } from "../gate";
@@ -9,15 +9,19 @@ import { requireAdminPage } from "../gate";
 // The page as it will look once published, read straight from the database.
 async function Preview({ searchParams }: { searchParams: PageProps<"/admin/preview">["searchParams"] }) {
   await requireAdminPage();
-  const year = adminYear((await searchParams).year);
+  const params = await searchParams;
+  const year = adminYear(params.year);
   await ensureList(getDb(), year);
   const list = (await getListWithEntries(getDb(), year))!;
+  const view = list.today_started ? adminView(params.view) : "then";
+  const published = list.published && (view === "then" || list.today_published);
+  const href = (v: string) => `/admin/preview?year=${year}&view=${v}`;
   return (
     <>
       <div className="sticky top-0 z-10 bg-amber-400 px-4 py-2 text-center text-sm font-medium text-black">
-        Preview{list.published ? " (published)" : " (draft, not public)"} · <Link href={`/admin?year=${year}`} className="underline">back to admin</Link>
+        Preview{published ? " (published)" : " (draft, not public)"} · <Link href={`/admin?year=${year}&view=${view}`} className="underline">back to admin</Link>
       </div>
-      <AlbumList list={list} />
+      <AlbumList list={list} view={view} toggle={list.today_started ? { then: href("then"), today: href("today") } : undefined} />
     </>
   );
 }

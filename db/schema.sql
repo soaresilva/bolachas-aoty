@@ -62,3 +62,31 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 CREATE INDEX IF NOT EXISTS login_attempts_ip_at ON login_attempts (ip, at);
+
+-- The "today" view: a second ranking of the same year's albums, as you see
+-- them now. status/position above keep meaning the list at the time.
+-- today_position is independent of status; NULL means not on today's list.
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS today_position integer CHECK (today_position >= 1);
+-- Replaces blurb in the today view when set.
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS today_note text NOT NULL DEFAULT '';
+-- Discovered after the fact (added from the today view): kept out of the
+-- original list's shortlist.
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS added_later boolean NOT NULL DEFAULT false;
+
+ALTER TABLE lists ADD COLUMN IF NOT EXISTS today_started_at timestamptz;
+ALTER TABLE lists ADD COLUMN IF NOT EXISTS today_published boolean NOT NULL DEFAULT false;
+ALTER TABLE lists ADD COLUMN IF NOT EXISTS today_intro text NOT NULL DEFAULT '';
+ALTER TABLE lists ADD COLUMN IF NOT EXISTS today_links jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE lists ADD COLUMN IF NOT EXISTS today_unranked_after integer CHECK (today_unranked_after IS NULL OR today_unranked_after >= 1);
+
+-- ADD CONSTRAINT has no IF NOT EXISTS, and this file runs on every deploy.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'entries_today_position_unique' AND conrelid = 'entries'::regclass
+  ) THEN
+    ALTER TABLE entries ADD CONSTRAINT entries_today_position_unique
+      UNIQUE (list_id, today_position) DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $$;

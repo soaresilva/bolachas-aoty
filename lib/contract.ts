@@ -83,6 +83,7 @@ export const entryPatchSchema = z
     // Any https URL, not only *.bandcamp.com: labels put Bandcamp on their
     // own domains. '' removes the link.
     bandcamp_url: z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]),
+    today_note: z.string().max(5000),
   })
   .partial()
   .strict();
@@ -99,10 +100,23 @@ export const listPatchSchema = z
     published: z.boolean(),
     links: z.array(linkSchema).max(10),
     unranked_after: unrankedAfterSchema,
+    today_published: z.boolean(),
+    today_intro: z.string().max(10000),
+    today_links: z.array(linkSchema).max(10),
+    today_unranked_after: unrankedAfterSchema,
   })
   .partial()
   .strict();
 
+/** Where to put an entry on today's list: a 1-based rank, or off it. */
+export const todayPlaceSchema = z.object({
+  place: z.union([z.number().int().min(1), z.literal("off")]),
+});
+
 export const orderSchema = z.object({ ids: z.array(z.number().int()) });
 
-export const addSchema = z.object({ spotify_album_id: z.string().regex(/^[A-Za-z0-9]{10,40}$/) });
+export const addSchema = z.object({
+  spotify_album_id: z.string().regex(/^[A-Za-z0-9]{10,40}$/),
+  // "today": discovered after the fact, so keep it off the original shortlist.
+  view: z.enum(["then", "today"]).optional(),
+});

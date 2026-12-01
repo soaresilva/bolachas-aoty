@@ -86,6 +86,33 @@ if (!write) {
     const hidden = await (await get(`/${YEAR}`)).text();
     check("unpublished list hides its albums", !hidden.includes(fixture.candidates[0].album) && hidden.includes("No list here"));
 
+    // Today's view: copy, re-rank, publish; each step visible on the next request.
+    const post = (path, body) => admin(path, "POST", body);
+    check("today starts", (await post(`/api/admin/lists/${YEAR}/today`)).status === 200);
+    check("today cannot start twice", (await post(`/api/admin/lists/${YEAR}/today`)).status === 400);
+    const order = (await (await admin(`/api/admin/lists/${YEAR}`)).json()).ranked.map((e) => e.id);
+    check("today reorder accepted", (await post(`/api/admin/lists/${YEAR}/today/order`, { ids: [...order].reverse() })).status === 200);
+    await post(`/api/admin/entries/${order[0]}/today`, { place: "off" });
+    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: true });
+    const draft = await (await get(`/${YEAR}/today`)).text();
+    check("unpublished today view is hidden", draft.includes("No list here"));
+    check("no toggle before today is published", !(await (await get(`/${YEAR}`)).text()).includes("Version of this list"));
+
+    const note = `smoke-today-${Date.now()}`;
+    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { today_published: true, today_intro: note });
+    const todayHtml = await (await get(`/${YEAR}/today`)).text();
+    check("today view visible on the first request", todayHtml.includes(note));
+    check("today view lists the dropped album", todayHtml.includes("No longer on the list"));
+    const thenHtml = await (await get(`/${YEAR}`)).text();
+    check("both views carry the toggle", todayHtml.includes("Version of this list") && thenHtml.includes(`href="/${YEAR}/today"`));
+    check("the original view shows nothing from today", !thenHtml.includes(note) && !thenHtml.includes("No longer on the list"));
+    const card = await get(`/${YEAR}/today/opengraph-image`);
+    check("today share card renders", card.status === 200 && card.headers.get("content-type") === "image/png", String(card.status));
+    await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: false });
+    check("unpublishing the original hides today too", (await (await get(`/${YEAR}/today`)).text()).includes("No list here"));
+    const todayExport = await admin(`/api/admin/lists/${YEAR}/export?view=today`);
+    check("today export downloads", todayExport.status === 200 && /-today\.html/.test(todayExport.headers.get("content-disposition") ?? ""));
+
     const exported = await admin(`/api/admin/lists/${YEAR}/export`);
     check("WordPress export downloads", exported.status === 200 && /attachment/.test(exported.headers.get("content-disposition") ?? ""));
   } finally {

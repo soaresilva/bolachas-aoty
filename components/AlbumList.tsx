@@ -1,6 +1,7 @@
 import { splitNumbering, splitRanked } from "@/lib/layout";
 import { linkSite, newTabForBandcamp, paragraphs, pickedTracks, titleLink, trackUrl } from "@/lib/text";
-import type { ListWithEntries } from "@/lib/types";
+import type { ListWithEntries, View } from "@/lib/types";
+import { dropped, movement, movementLabel, todayView, type Movement } from "@/lib/views";
 import { SiteShell } from "./SiteShell";
 
 function Text({ text, className }: { text: string; className?: string }) {
@@ -38,7 +39,20 @@ function Cover({ e, compact = false }: { e: Entry; compact?: boolean }) {
   );
 }
 
-function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: boolean; numbered?: boolean }) {
+function Badge({ move }: { move: Movement }) {
+  const { text, spoken } = movementLabel(move);
+  const strong = move.kind === "new";
+  return (
+    <p className="mt-2">
+      <span className={`inline-block px-2 py-0.5 text-sm font-bold tabular-nums ${strong ? "bg-black text-sky" : "bg-navy text-white"}`}>
+        <span aria-hidden>{text}</span>
+        <span className="sr-only">{spoken}</span>
+      </span>
+    </p>
+  );
+}
+
+function Details({ e, compact = false, numbered = true, move }: { e: Entry; compact?: boolean; numbered?: boolean; move?: Movement | null }) {
   const picks = pickedTracks(e.tracks, e.picks);
   const link = titleLink(e);
   return (
@@ -51,7 +65,8 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
           {e.position}
         </p>
       )}
-      <h2 className={`${numbered ? (compact ? "mt-3" : "mt-4") : "mt-0"} ${compact ? "text-2xl" : "text-3xl"} font-extrabold tracking-tight`}>{e.artist}</h2>
+      {move && <Badge move={move} />}
+      <h2 className={`${numbered || move ? (compact ? "mt-3" : "mt-4") : "mt-0"} ${compact ? "text-2xl" : "text-3xl"} font-extrabold tracking-tight`}>{e.artist}</h2>
       <p className={`mt-1 ${compact ? "text-lg" : "text-xl"} italic text-ink`}>
         {link ? (
           <a href={link} {...newTabForBandcamp(link)} className="underline decoration-1 underline-offset-4 hover:text-navy" title={`${e.album} on ${linkSite(link)}`}>
@@ -84,8 +99,25 @@ function Details({ e, compact = false, numbered = true }: { e: Entry; compact?: 
 }
 
 /** The list as visitors see it. Shared by the public page and the admin
- * preview. `years` are the published lists, for the links between years. */
-export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?: number[] }) {
+ * preview. `view` picks the list at the time or today's; `toggle` (set when
+ * both can be seen) is where each lives; `years` are the published lists,
+ * for the links between years. */
+export function AlbumList({
+  list: source,
+  view = "then",
+  toggle,
+  years = [],
+}: {
+  list: ListWithEntries;
+  view?: View;
+  toggle?: Record<View, string>;
+  years?: { year: number; today: boolean }[];
+}) {
+  const list = view === "today" ? todayView(source) : source;
+  // todayView overwrote `position` with today's rank, so compare the source entries.
+  const sources = new Map(source.today.map((e) => [e.id, e]));
+  const moveOf = (e: Entry) => (view === "today" ? movement(sources.get(e.id)!, source) : null);
+  const gone = view === "today" ? dropped(source) : [];
   const { numbered, alphabetical } = splitNumbering(list.ranked, list.unranked_after);
   const { top, rest } = splitRanked(numbered);
   return (
@@ -98,6 +130,19 @@ export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?:
           <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-extrabold tracking-tight text-balance sm:text-6xl">
             {list.title}
           </h1>
+          {toggle && (
+            <nav aria-label="Version of this list" className="mt-6 flex justify-center">
+              {(["then", "today"] as const).map((v) => {
+                const style = "border-2 border-black px-4 py-2 text-base font-bold";
+                const label = v === "then" ? "At the time" : "Today";
+                return v === view ? (
+                  <span key={v} aria-current="page" className={`${style} bg-black text-sky`}>{label}</span>
+                ) : (
+                  <a key={v} href={toggle[v]} className={`${style} text-ink hover:bg-navy hover:text-white`}>{label}</a>
+                );
+              })}
+            </nav>
+          )}
           {list.intro && (
             <Text text={list.intro} className="mx-auto mt-6 max-w-prose space-y-4 text-lg leading-relaxed text-ink" />
           )}
@@ -115,11 +160,12 @@ export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?:
           )}
           {years.length > 1 && (
             <nav aria-label="Other years" className="mt-8 flex justify-center gap-4 text-base font-bold">
-              {years.map((y) =>
-                y === list.year ? (
-                  <span key={y} aria-current="page" className="text-navy">{y}</span>
+              {years.map(({ year, today }) =>
+                year === list.year ? (
+                  <span key={year} aria-current="page" className="text-navy">{year}</span>
                 ) : (
-                  <a key={y} href={`/${y}`} className="text-ink underline hover:text-navy">{y}</a>
+                  // Stay in the today view where the other year has one.
+                  <a key={year} href={view === "today" && today ? `/${year}/today` : `/${year}`} className="text-ink underline hover:text-navy">{year}</a>
                 ),
               )}
             </nav>
@@ -130,7 +176,7 @@ export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?:
           {top.map((e) => (
             <li key={e.id} id={`n${e.position}`} className="grid gap-6 py-10 sm:grid-cols-[260px_1fr] sm:gap-8">
               <Cover e={e} />
-              <Details e={e} />
+              <Details e={e} move={moveOf(e)} />
             </li>
           ))}
         </ol>
@@ -141,7 +187,7 @@ export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?:
               <li key={e.id} id={`n${e.position}`} className="min-w-0">
                 <Cover e={e} compact />
                 <div className="mt-5">
-                  <Details e={e} compact />
+                  <Details e={e} compact move={moveOf(e)} />
                 </div>
               </li>
             ))}
@@ -158,10 +204,32 @@ export function AlbumList({ list, years = [] }: { list: ListWithEntries; years?:
                 <li key={e.id} id={`a${e.id}`} className="min-w-0">
                   <Cover e={e} compact />
                   <div className="mt-5">
-                    <Details e={e} compact numbered={false} />
+                    <Details e={e} compact numbered={false} move={moveOf(e)} />
                   </div>
                 </li>
               ))}
+            </ul>
+          </section>
+        )}
+
+        {gone.length > 0 && (
+          <section aria-labelledby="dropped" className="mt-14 border-t border-black/15 pt-10 text-center">
+            <h2 id="dropped" className="text-2xl font-extrabold tracking-tight">No longer on the list</h2>
+            <ul className="mx-auto mt-6 max-w-prose space-y-2 text-lg text-ink">
+              {gone.map(({ entry, was }) => {
+                const link = titleLink(entry);
+                return (
+                  <li key={entry.id}>
+                    <span className="font-bold">{entry.artist}</span>,{" "}
+                    {link ? (
+                      <a href={link} {...newTabForBandcamp(link)} className="italic underline underline-offset-4 hover:text-navy">{entry.album}</a>
+                    ) : (
+                      <span className="italic">{entry.album}</span>
+                    )}
+                    {was !== null && <span className="text-ink/80"> (was #{was})</span>}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

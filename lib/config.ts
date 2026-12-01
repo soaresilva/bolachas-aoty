@@ -10,6 +10,11 @@ export function adminYear(raw: string | string[] | undefined): number {
   return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : FEATURED_YEAR;
 }
 
+/** Which of a year's two lists a page is about: ?view=today, else the original. */
+export function adminView(raw: string | string[] | null | undefined): "then" | "today" {
+  return (Array.isArray(raw) ? raw[0] : raw) === "today" ? "today" : "then";
+}
+
 /** The years the admin links to: every list, the featured year, and the one open. */
 export function adminYears(listYears: number[], current: number): number[] {
   return [...new Set([...listYears, FEATURED_YEAR, current])].sort((a, b) => b - a);

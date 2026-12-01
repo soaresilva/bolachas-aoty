@@ -3,6 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { POST as login } from "@/app/api/auth/login/route";
 import { PATCH as patchEntry } from "@/app/api/admin/entries/[id]/route";
 import { POST as place } from "@/app/api/admin/entries/[id]/place/route";
+import { POST as placeOnToday } from "@/app/api/admin/entries/[id]/today/route";
+import { POST as orderToday } from "@/app/api/admin/lists/[year]/today/order/route";
+import { POST as startToday } from "@/app/api/admin/lists/[year]/today/route";
 import { POST as importRoute } from "@/app/api/admin/import/route";
 import { GET as exportRoute } from "@/app/api/admin/lists/[year]/export/route";
 import { POST as order } from "@/app/api/admin/lists/[year]/order/route";
@@ -61,12 +64,17 @@ describe("auth on every admin route", () => {
     expect((await patchEntry(req({ blurb: "x" }, anon), entry(1))).status).toBe(401);
     expect((await exportRoute(req(undefined, anon), year)).status).toBe(401);
     expect((await importRoute(req(fixture, anon), {})).status).toBe(401);
+    expect((await startToday(req({}, anon), year)).status).toBe(401);
+    expect((await orderToday(req({ ids: [] }, anon), year)).status).toBe(401);
+    expect((await placeOnToday(req({ place: 1 }, anon), entry(1))).status).toBe(401);
   });
 
   it("the import token opens only the import route", async () => {
     const bearer = { authorization: "Bearer tok" };
     expect((await getList(req(undefined, bearer), year)).status).toBe(401);
     expect((await importRoute(req(fixture, bearer), {})).status).toBe(200);
+    expect((await startToday(req({}, bearer), year)).status).toBe(401);
+    expect((await placeOnToday(req({ place: 1 }, bearer), entry(1))).status).toBe(401);
     expect((await importRoute(req(fixture, { authorization: "Bearer nope" }), {})).status).toBe(401);
   });
 });
@@ -157,6 +165,45 @@ describe("admin flow", () => {
     expect((await importRoute(req({ ...fixture, version: 3 }, { authorization: "Bearer tok" }), {})).status).toBe(400);
     expect((await place(req({ place: 1 }), entry(9999))).status).toBe(404);
     expect((await getList(req(), { params: Promise.resolve({ year: "nope" }) })).status).toBe(404);
+  });
+});
+
+describe("today flow", () => {
+  it("start, re-rank, note, publish, export, leaving the original alone", async () => {
+    const [jeff, ratboys] = await seed();
+    await place(req({ place: 1 }), entry(jeff));
+    await place(req({ place: 2 }), entry(ratboys));
+
+    expect((await placeOnToday(req({ place: 1 }), entry(jeff))).status).toBe(400);
+    expect((await patchList(req({ today_published: true }), year)).status).toBe(400);
+    expect((await exportRoute(new Request("http://test/api?view=today", { headers: { cookie } }), year)).status).toBe(404);
+
+    expect((await startToday(req({}), year)).status).toBe(200);
+    expect((await startToday(req({}), year)).status).toBe(400);
+    expect((await orderToday(req({ ids: [ratboys, jeff] }), year)).status).toBe(200);
+    expect((await placeOnToday(req({ place: "off" }), entry(jeff))).status).toBe(200);
+    expect((await placeOnToday(req({ place: 1 }), entry(jeff))).status).toBe(200);
+    expect((await patchEntry(req({ today_note: "Still." }), entry(jeff))).status).toBe(200);
+    expect((await patchList(req({ today_published: true, today_intro: "Later" }), year)).status).toBe(200);
+
+    const list = await (await getList(req(), year)).json();
+    const ids = (entries: { id: number }[]) => entries.map((e) => e.id);
+    expect(ids(list.today)).toEqual([jeff, ratboys]);
+    expect(ids(list.ranked)).toEqual([jeff, ratboys]);
+    expect(list).toMatchObject({ today_started: true, today_published: true, today_intro: "Later" });
+
+    const exported = await exportRoute(new Request("http://test/api?view=today", { headers: { cookie } }), year);
+    expect(exported.headers.get("content-disposition")).toBe('attachment; filename="aoty-2026-today.html"');
+    expect(await exported.text()).toContain("Still.");
+  });
+
+  it("returns 400 for bad input, 404 for unknown ids", async () => {
+    const [jeff] = await seed();
+    await startToday(req({}), year);
+    expect((await placeOnToday(req({ place: 0 }), entry(jeff))).status).toBe(400);
+    expect((await placeOnToday(req({ place: "dismissed" }), entry(jeff))).status).toBe(400);
+    expect((await orderToday(req({ ids: [jeff] }), year)).status).toBe(400);
+    expect((await placeOnToday(req({ place: 1 }), entry(9999))).status).toBe(404);
   });
 });
 

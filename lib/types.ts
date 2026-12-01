@@ -19,6 +19,12 @@ export type Entry = {
   blurb: string;
   scrobbles: number | null;
   listens: number | null;
+  /** Rank in the today view; null when it isn't on today's list. */
+  today_position: number | null;
+  /** Replaces blurb in the today view when set. */
+  today_note: string;
+  /** Discovered after the fact: never part of the original shortlist. */
+  added_later: boolean;
 };
 
 export type Link = { label: string; url: string };
@@ -32,6 +38,23 @@ export type List = {
   links: Link[];
   /** Positions past this are shown unnumbered, alphabetical by artist; null numbers all. */
   unranked_after: number | null;
+  /** Whether today's list has been created (a copy of the original). */
+  today_started: boolean;
+  today_published: boolean;
+  /** Empty means the today view shows the original intro / links. */
+  today_intro: string;
+  today_links: Link[];
+  today_unranked_after: number | null;
 };
 
-export type ListWithEntries = List & { ranked: Entry[]; shortlist: Entry[]; dismissed: Entry[] };
+/** `ranked`, `shortlist` and `dismissed` describe the original list; `today`
+ * is today's ranking in order; `later` are the albums discovered since. */
+export type ListWithEntries = List & {
+  ranked: Entry[];
+  shortlist: Entry[];
+  dismissed: Entry[];
+  today: Entry[];
+  later: Entry[];
+};
+
+export type View = "then" | "today";

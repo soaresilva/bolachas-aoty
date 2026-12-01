@@ -9,6 +9,7 @@ export class Invalid extends Error {}
 const ENTRY_FIELDS = [
   "id", "status", "position", "spotify_album_id", "artist", "album", "label", "release_date",
   "cover_url", "spotify_url", "bandcamp_url", "tracks", "picks", "blurb", "scrobbles", "listens",
+  "today_position", "today_note", "added_later",
 ];
 const ENTRY_COLUMNS = ENTRY_FIELDS.join(", ");
 
@@ -18,7 +19,9 @@ export function defaultTitle(year: number) {
 
 export async function getList(db: Db, year: number): Promise<List | null> {
   const [row] = await db.query<List>(
-    "SELECT id, year, title, intro, published, links, unranked_after FROM lists WHERE year = $1",
+    `SELECT id, year, title, intro, published, links, unranked_after,
+       today_started_at IS NOT NULL AS today_started, today_published, today_intro, today_links, today_unranked_after
+     FROM lists WHERE year = $1`,
     [year],
   );
   return row ?? null;
@@ -43,21 +46,29 @@ export async function getListWithEntries(db: Db, year: number): Promise<ListWith
   return {
     ...list,
     ranked: rows.filter((e) => e.status === "ranked"),
-    shortlist: rows.filter((e) => e.status === "shortlist"),
+    shortlist: rows.filter((e) => e.status === "shortlist" && !e.added_later),
     dismissed: rows.filter((e) => e.status === "dismissed"),
+    today: rows.filter((e) => e.today_position !== null).sort((a, b) => a.today_position! - b.today_position!),
+    later: rows.filter((e) => e.added_later),
   };
 }
 
 export async function updateList(
   db: Db,
   year: number,
-  patch: Partial<Pick<List, "title" | "intro" | "published" | "links" | "unranked_after">>,
+  patch: Partial<Omit<List, "id" | "year" | "today_started">>,
 ): Promise<List> {
   const list = await ensureList(db, year);
   const next = { ...list, ...patch };
+  if (next.today_published && !list.today_started) throw new Invalid("start today's list before publishing it");
   await db.query(
-    "UPDATE lists SET title = $2, intro = $3, published = $4, links = $5::jsonb, unranked_after = $6, updated_at = now() WHERE id = $1",
-    [list.id, next.title, next.intro, next.published, JSON.stringify(next.links), next.unranked_after],
+    `UPDATE lists SET title = $2, intro = $3, published = $4, links = $5::jsonb, unranked_after = $6,
+       today_published = $7, today_intro = $8, today_links = $9::jsonb, today_unranked_after = $10, updated_at = now()
+     WHERE id = $1`,
+    [
+      list.id, next.title, next.intro, next.published, JSON.stringify(next.links), next.unranked_after,
+      next.today_published, next.today_intro, JSON.stringify(next.today_links), next.today_unranked_after,
+    ],
   );
   return (await getList(db, year))!;
 }
@@ -114,6 +125,7 @@ export async function placeEntry(db: Db, id: number, place: number | "shortlist"
   return db.tx(async (tx) => {
     const entry = await entryWithList(tx, id);
     const order = await rankedOrder(tx, entry.list_id);
+    await tx.query("UPDATE entries SET added_later = false WHERE id = $1", [id]);
     if (typeof place === "number") {
       await writeOrder(tx, entry.list_id, placeAt(order, id, place));
     } else {
@@ -130,7 +142,7 @@ export async function placeEntry(db: Db, id: number, place: number | "shortlist"
 export async function updateEntry(
   db: Db,
   id: number,
-  patch: { blurb?: string; label?: string; picks?: string[]; bandcamp_url?: string },
+  patch: { blurb?: string; label?: string; picks?: string[]; bandcamp_url?: string; today_note?: string },
 ) {
   const entry = await entryWithList(db, id);
   if (patch.picks) {
@@ -139,10 +151,11 @@ export async function updateEntry(
     if (patch.picks.some((p) => !ids.has(p))) throw new Invalid("pick is not a track on this album");
   }
   await db.query(
-    "UPDATE entries SET blurb = $2, label = $3, picks = $4::jsonb, bandcamp_url = $5, updated_at = now() WHERE id = $1",
+    `UPDATE entries SET blurb = $2, label = $3, picks = $4::jsonb, bandcamp_url = $5, today_note = $6, updated_at = now()
+     WHERE id = $1`,
     [
       id, patch.blurb ?? entry.blurb, patch.label ?? entry.label, JSON.stringify(patch.picks ?? entry.picks),
-      patch.bandcamp_url ?? entry.bandcamp_url,
+      patch.bandcamp_url ?? entry.bandcamp_url, patch.today_note ?? entry.today_note,
     ],
   );
   return entry.year;
@@ -155,19 +168,24 @@ type NewEntry = Omit<Candidate, "total_tracks" | "scrobbles" | "listens"> & {
 
 /** Adds an album to the shortlist. An album already on the list is left
  * where it is, except a dismissed one, which comes back to the shortlist
- * (adding it by hand means you changed your mind). */
-export async function addEntry(db: Db, year: number, album: NewEntry): Promise<Entry> {
+ * (adding it by hand means you changed your mind).
+ *
+ * `later` is an add from the today view: a new album is marked as discovered
+ * afterwards, and one already there is not touched at all. Adding from the
+ * original view makes a later discovery part of the original shortlist. */
+export async function addEntry(db: Db, year: number, album: NewEntry, { later = false } = {}): Promise<Entry> {
   const list = await ensureList(db, year);
   await db.query(
     `INSERT INTO entries (list_id, spotify_album_id, artist, album, label, release_date,
-       cover_url, spotify_url, tracks, scrobbles, listens)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+       cover_url, spotify_url, tracks, scrobbles, listens, added_later)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12)
      ON CONFLICT (list_id, spotify_album_id) DO UPDATE
-       SET status = CASE WHEN entries.status = 'dismissed' THEN 'shortlist' ELSE entries.status END`,
+       SET status = CASE WHEN entries.status = 'dismissed' AND NOT EXCLUDED.added_later THEN 'shortlist' ELSE entries.status END,
+           added_later = entries.added_later AND EXCLUDED.added_later`,
     [
       list.id, album.spotify_album_id, album.artist, album.album, album.label, album.release_date,
       album.cover_url, album.spotify_url, JSON.stringify(album.tracks),
-      album.scrobbles ?? null, album.listens ?? null,
+      album.scrobbles ?? null, album.listens ?? null, later,
     ],
   );
   const [row] = await db.query<Entry>(
@@ -206,7 +224,10 @@ export function importedOrder(payload: ImportPayload): string[] | null {
  * shortlist. Re-running it is safe too: picks, text and labels stay.
  *
  * A v2 import's picks, blurbs and links only fill what's still empty:
- * the first import sets them, later ones never overwrite an edit. */
+ * the first import sets them, later ones never overwrite an edit.
+ *
+ * Imports describe the list at the time: today's ranking, notes and
+ * settings are never written. */
 export async function importCandidates(db: Db, payload: ImportPayload) {
   const order = importedOrder(payload);
   return db.tx(async (tx) => {
@@ -225,7 +246,7 @@ export async function importCandidates(db: Db, payload: ImportPayload) {
            SET scrobbles = COALESCE(EXCLUDED.scrobbles, entries.scrobbles),
                listens = COALESCE(EXCLUDED.listens, entries.listens),
                artist = EXCLUDED.artist, album = EXCLUDED.album,
-               tracks = EXCLUDED.tracks, updated_at = now()
+               tracks = EXCLUDED.tracks, added_later = false, updated_at = now()
          RETURNING id, (xmax = 0) AS inserted`,
         [
           list.id, c.spotify_album_id, c.artist, c.album, c.label, c.release_date,
@@ -274,6 +295,80 @@ export async function importCandidates(db: Db, payload: ImportPayload) {
       filled: { picks: filledPicks, blurbs: filledBlurbs, links: filledLinks, unranked_after: filledUnranked },
     };
   });
+}
+
+async function todayOrder(db: Db, listId: number): Promise<number[]> {
+  const rows = await db.query<{ id: number }>(
+    "SELECT id FROM entries WHERE list_id = $1 AND today_position IS NOT NULL ORDER BY today_position",
+    [listId],
+  );
+  return rows.map((r) => r.id);
+}
+
+/** writeOrder for today's list. Leaves status and position alone. */
+async function writeTodayOrder(db: Db, listId: number, order: number[]) {
+  if (order.length === 0) return;
+  await db.query(
+    `UPDATE entries e SET today_position = v.ord, updated_at = now()
+     FROM unnest($2::int[]) WITH ORDINALITY AS v(id, ord)
+     WHERE e.id = v.id AND e.list_id = $1`,
+    [listId, order],
+  );
+}
+
+async function startedList(db: Db, year: number): Promise<List> {
+  const list = await getList(db, year);
+  if (!list) throw new NotFound(`no list for ${year}`);
+  if (!list.today_started) throw new Invalid(`today's list for ${year} hasn't been started`);
+  return list;
+}
+
+/** Creates today's list as a copy of the original. Only ever once: starting
+ * again would overwrite the re-ranking. */
+export async function startToday(db: Db, year: number) {
+  return db.tx(async (tx) => {
+    const list = await getList(tx, year);
+    if (!list) throw new NotFound(`no list for ${year}`);
+    // The condition and the row lock make a double submit copy only once.
+    const claimed = await tx.query(
+      `UPDATE lists SET today_started_at = now(), today_unranked_after = unranked_after, updated_at = now()
+       WHERE id = $1 AND today_started_at IS NULL RETURNING id`,
+      [list.id],
+    );
+    if (claimed.length === 0) throw new Invalid(`today's list for ${year} is already started`);
+    await tx.query("UPDATE entries SET today_position = position WHERE list_id = $1 AND status = 'ranked'", [list.id]);
+  });
+}
+
+export async function reorderToday(db: Db, year: number, ids: number[]) {
+  return db.tx(async (tx) => {
+    const list = await startedList(tx, year);
+    const problem = checkPermutation(await todayOrder(tx, list.id), ids);
+    if (problem) throw new Invalid(problem);
+    await writeTodayOrder(tx, list.id, ids);
+  });
+}
+
+/** Puts an entry at a rank on today's list (shifting the others), or takes
+ * it off. The original list is not affected. */
+export async function placeToday(db: Db, id: number, place: number | "off") {
+  return db.tx(async (tx) => {
+    const entry = await entryWithList(tx, id);
+    await startedList(tx, entry.year);
+    const order = await todayOrder(tx, entry.list_id);
+    if (typeof place === "number") {
+      await writeTodayOrder(tx, entry.list_id, placeAt(order, id, place));
+    } else {
+      await tx.query("UPDATE entries SET today_position = NULL, updated_at = now() WHERE id = $1", [id]);
+      await writeTodayOrder(tx, entry.list_id, without(order, id));
+    }
+    return entry.year;
+  });
+}
+
+/** Published years, newest first, and which of them have a today view. */
+export async function listPublishedYears(db: Db): Promise<{ year: number; today: boolean }[]> {
+  return db.query("SELECT year, today_published AS today FROM lists WHERE published ORDER BY year DESC");
 }
 
 /** Every year that has a list, newest first; `published` limits it to the public ones. */

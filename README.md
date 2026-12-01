@@ -4,6 +4,7 @@ Bolachas' favorite albums of the year: a public, ranked list page plus a small
 admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
 
 - **Public:** `/<year>` (e.g. `/2026`). Each album shows its position, cover, artist, album, label, up to two key tracks (linked to Spotify) and your text. `/` redirects to the featured year (`FEATURED_YEAR`), each year has a share card at `/<year>/opengraph-image`, and once more than one year is published the header links between them. A list can carry links (the year's playlists), shown as buttons under the intro and in the WordPress export. A list can also number only its first N albums (the admin's "Number only the first N" box, `unranked_after`): the rest are listed after them in alphabetical order of artist (accents, case and a leading "The" ignored), without a number, in their own section.
+- **Today view:** `/<year>/today`, how that year looks to you now. A second ranking over the same albums, with its own publish switch. Once it and the list are both published, both pages get an "At the time | Today" toggle. Each album shows how it moved (up/down N and its old number, or "New"), and a closing section names the albums that fell off. It has its own share card. See "Today view" below.
 - **Admin:** `/admin`, behind a single password. It opens the featured year; `/admin?year=2025` (or the year links in the header) edits another. It has:
   - a drag-and-drop ranked list (with up/down buttons and "move to #N" too)
   - a shortlist of candidates sorted by how much you listened to them
@@ -16,6 +17,21 @@ The shortlist is seeded from Last.fm listening history by
 [spotify-curator](https://github.com/soaresilva/spotify-curator)'s
 `aoty_seed.py --push`. A list that's already finished (2025) comes in ranked
 from its `aoty_list.py --push`. See "Import contract" below.
+
+## Today view
+
+In `/admin?year=2021`, switch to **Today** and press **Start today's list**. It copies the ranking once; there is no way to copy again or delete it from the admin, so a re-ranking can't be lost by a click. Then reorder, remove albums, and add others: from the original's shortlist and dismissed albums, or from Spotify search (those are marked as discovered later and never show up in the original's shortlist). Publish with the checkbox; later edits are live.
+
+| | At the time | Today |
+| --- | --- | --- |
+| Ranking | `entries.status`, `position` | `entries.today_position` (NULL = not on it) |
+| Album text | `blurb` | `today_note`, or `blurb` when blank |
+| Intro, links | `lists.intro`, `links` | `today_intro`, `today_links`, or the original's when blank |
+| Number only the first N | `unranked_after` | `today_unranked_after` (copied at start, then separate) |
+| Title, cover, label, key tracks, Bandcamp | shared | shared |
+| Public when | `published` | `published` and `today_published` |
+
+The original stays editable, and editing it never moves today's ranking. Imports only write the list at the time. Movement is the plain difference between the two numbers, so a new album near the top shows everything below it as down one; no difference is computed from or to an unnumbered place. The derivation is in `lib/views.ts`. spotify-curator's `aoty_bandcamp.py` works from the year's TSV, so albums discovered later get their Bandcamp link by hand.
 
 ## How it fits together
 
@@ -100,11 +116,13 @@ What's covered:
 - `tests/repo.test.ts`: every repository operation against the real schema. Placement and reordering keep positions at 1..N, stale orders are refused, a re-import preserves your edits and dismissals, imports are all-or-nothing, a ranked import sets the order and refuses bad ranks, and the schema enforces at most two picks.
 - `tests/routes.test.ts`: every admin route refuses unauthenticated requests, the import token opens only the import route, the full admin flow works end to end, and bad input returns 400s and 404s.
 - `tests/auth.test.ts`, `tests/spotify.test.ts`, `tests/export.test.ts`, `tests/text.test.ts`: sessions, the Spotify client, HTML escaping in the WordPress export, link labels and the admin's `?year`.
+- `tests/today.test.ts`: starting copies once, re-ranking keeps 1..N and never moves the original (nor does a re-import move today's), later discoveries stay off the shortlist, the public gets no candidates, and upgrading a database with existing lists keeps every row (against `tests/fixtures/schema_v1.sql`, the schema before the today view).
+- `tests/views.test.ts`: the fallbacks, every movement case, the dropped list, and both public views rendered.
 - `tests/security-headers.test.ts`: the headers cover every path and `eval` is allowed only in development.
 
 Test files run one at a time (`fileParallelism: false` in `vitest.config.mts`): each DB suite starts its own PGlite, and several at once got OOM-killed on the Pi.
 
-`scripts/smoke.mjs` is the slower end-to-end check, run before shipping and against production after a deploy. It exercises auth refusals, the album search filter, every edit, publish/unpublish, and that the public page shows each change on the very first request. On a non-local URL it only reads unless `SMOKE_WRITE=1`. Write checks use a scratch 2099 list and delete it at the end; `DELETE /api/admin/lists/2099` is the only delete there is (any other year is refused).
+`scripts/smoke.mjs` is the slower end-to-end check, run before shipping and against production after a deploy. It exercises auth refusals, the album search filter, every edit (both views), publish/unpublish, and that the public page shows each change on the very first request. On a non-local URL it only reads unless `SMOKE_WRITE=1`. Write checks use a scratch 2099 list and delete it at the end; `DELETE /api/admin/lists/2099` is the only delete there is (any other year is refused).
 
 ## Import contract (v1 and v2)
 
