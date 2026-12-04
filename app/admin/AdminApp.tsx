@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { writingProgress } from "@/lib/progress";
+import { matchesFilter, writingProgress, type Filter } from "@/lib/progress";
 import { formatLinks, parseLinks } from "@/lib/text";
 import type { Entry, ListWithEntries, View } from "@/lib/types";
 import { AddAlbum, EntryRow, PlaceInput, SortableList, api, button, input, type RunFn } from "./shared";
@@ -111,7 +111,6 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
               The list <span className="text-zinc-500">({list.ranked.length})</span>
             </h2>
             <p className="mt-1 text-sm text-zinc-500">Drag to reorder (or focus the handle and use arrow keys), or type a position.</p>
-            {list.ranked.length > 0 && <Progress entries={list.ranked} />}
             <RankedList list={list} busy={busy} run={run} place={place} setList={setList} />
           </section>
 
@@ -158,7 +157,7 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
 
 function Progress({ entries }: { entries: Entry[] }) {
   return (
-    <dl aria-label="Writing progress" className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+    <dl aria-label="Writing progress" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
       {writingProgress(entries).map(({ label, done, of }) => (
         <div key={label} className="flex gap-1.5">
           <dt className="text-zinc-500">With {label}</dt>
@@ -226,6 +225,9 @@ function RankedList({
   place: (id: number, to: Place) => Promise<void>;
   setList: (l: ListWithEntries) => void;
 }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const shown = list.ranked.filter((e) => matchesFilter(e, filter));
+
   function onReorder(ids: number[]) {
     // Show the new order right away; the reload after the save confirms it.
     const byId = new Map<number, Entry>(list.ranked.map((e) => [e.id, e]));
@@ -233,16 +235,56 @@ function RankedList({
     run(() => api(`/api/admin/lists/${list.year}/order`, { method: "POST", body: { ids } }));
   }
 
+  const moves = (e: Entry) => (
+    <>
+      <PlaceInput key={e.position} label="Move to #" defaultValue={e.position!} current={e.position} busy={busy} onPlace={(n) => place(e.id, n)} />
+      <button className={button} disabled={busy} onClick={() => place(e.id, "shortlist")}>To shortlist</button>
+    </>
+  );
+
   return (
-    <SortableList entries={list.ranked} onReorder={onReorder} empty="Nothing ranked yet. Add albums from the shortlist below.">
-      {(e, i, handle) => (
-        <EntryRow entry={e} busy={busy} run={run} handle={handle}>
-          <button className={button} disabled={busy || i === 0} onClick={() => place(e.id, i)} aria-label="Move up">↑</button>
-          <button className={button} disabled={busy || i === list.ranked.length - 1} onClick={() => place(e.id, i + 2)} aria-label="Move down">↓</button>
-          <PlaceInput key={e.position} label="Move to #" defaultValue={e.position!} current={e.position} busy={busy} onPlace={(n) => place(e.id, n)} />
-          <button className={button} disabled={busy} onClick={() => place(e.id, "shortlist")}>To shortlist</button>
-        </EntryRow>
+    <>
+      {list.ranked.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <Progress entries={list.ranked} />
+          <label className="flex items-center gap-2 text-sm text-zinc-500">
+            Show
+            <select className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-100" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+              <option value="all">all albums</option>
+              <option value="any">only what&apos;s missing something</option>
+              <option value="text">missing text</option>
+              <option value="picks">missing key tracks</option>
+              <option value="bandcamp">missing a Bandcamp page</option>
+            </select>
+          </label>
+        </div>
       )}
-    </SortableList>
+      {filter === "all" ? (
+        <SortableList entries={list.ranked} onReorder={onReorder} empty="Nothing ranked yet. Add albums from the shortlist below.">
+          {(e, i, handle) => (
+            <EntryRow entry={e} busy={busy} run={run} handle={handle}>
+              <button className={button} disabled={busy || i === 0} onClick={() => place(e.id, i)} aria-label="Move up">↑</button>
+              <button className={button} disabled={busy || i === list.ranked.length - 1} onClick={() => place(e.id, i + 2)} aria-label="Move down">↓</button>
+              {moves(e)}
+            </EntryRow>
+          )}
+        </SortableList>
+      ) : (
+        // No dragging or up/down here: with rows hidden, "up one" has no visible meaning.
+        <>
+          <p className="mt-3 text-sm text-zinc-500" role="status">
+            Showing {shown.length} of {list.ranked.length}. Show all albums to drag them.
+          </p>
+          <ol className="mt-2 divide-y divide-zinc-800 border-y border-zinc-800">
+            {shown.map((e) => (
+              <li key={e.id}>
+                <EntryRow entry={e} busy={busy} run={run}>{moves(e)}</EntryRow>
+              </li>
+            ))}
+            {shown.length === 0 && <li className="py-4 text-sm text-zinc-500">Nothing missing here.</li>}
+          </ol>
+        </>
+      )}
+    </>
   );
 }
