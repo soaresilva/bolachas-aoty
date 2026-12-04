@@ -26,7 +26,7 @@ const root = await get("/");
 check("/ redirects to a year", root.status === 307 && /\/\d{4}$/.test(root.headers.get("location") ?? ""), String(root.status));
 const home = await (await get(new URL(root.headers.get("location"), base).pathname)).text();
 // A fresh database has nothing published; anywhere else the front door must show a list.
-check("/ leads to a published list", write || !home.includes("No list here"));
+check("/ leads to a published list", write || home.includes('id="album-'));
 const robots = await get("/robots.txt");
 check("robots.txt is served", robots.status === 200 && (await robots.text()).includes("Sitemap:"));
 const sitemap = await get("/sitemap.xml");
