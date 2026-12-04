@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { writingProgress } from "@/lib/progress";
 import { formatLinks, parseLinks } from "@/lib/text";
 import type { Entry, ListWithEntries, View } from "@/lib/types";
 import { AddAlbum, EntryRow, PlaceInput, SortableList, api, button, input, type RunFn } from "./shared";
@@ -110,6 +111,7 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
               The list <span className="text-zinc-500">({list.ranked.length})</span>
             </h2>
             <p className="mt-1 text-sm text-zinc-500">Drag to reorder (or focus the handle and use arrow keys), or type a position.</p>
+            {list.ranked.length > 0 && <Progress entries={list.ranked} />}
             <RankedList list={list} busy={busy} run={run} place={place} setList={setList} />
           </section>
 
@@ -151,6 +153,19 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
         </>
       )}
     </main>
+  );
+}
+
+function Progress({ entries }: { entries: Entry[] }) {
+  return (
+    <dl aria-label="Writing progress" className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      {writingProgress(entries).map(({ label, done, of }) => (
+        <div key={label} className="flex gap-1.5">
+          <dt className="text-zinc-500">With {label}</dt>
+          <dd className={`tabular-nums ${done === of ? "text-emerald-400" : "text-zinc-100"}`}>{done} of {of}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
