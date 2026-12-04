@@ -10,9 +10,11 @@ import { POST as importRoute } from "@/app/api/admin/import/route";
 import { GET as exportRoute } from "@/app/api/admin/lists/[year]/export/route";
 import { POST as order } from "@/app/api/admin/lists/[year]/order/route";
 import { DELETE as deleteList, GET as getList, PATCH as patchList } from "@/app/api/admin/lists/[year]/route";
+import { GET as search } from "@/app/api/admin/spotify/search/route";
 import { SESSION_COOKIE, createSession } from "@/lib/auth";
 import { setDb } from "@/lib/db";
 import { LOGIN_LIMIT, LOGIN_WINDOW_MINUTES } from "@/lib/login-limit";
+import { resetSpotifyToken } from "@/lib/spotify";
 import { fixture, fixtureV2, testDb } from "./helpers";
 
 let t: Awaited<ReturnType<typeof testDb>>;
@@ -52,6 +54,25 @@ async function seed() {
   const list = await (await getList(req(), year)).json();
   return list.shortlist.map((e: { id: number }) => e.id) as number[];
 }
+
+describe("Spotify failures", () => {
+  it("reach the admin as a 502 that names them", async () => {
+    resetSpotifyToken();
+    vi.stubEnv("SPOTIFY_CLIENT_ID", "id");
+    vi.stubEnv("SPOTIFY_CLIENT_SECRET", "secret");
+    vi.stubGlobal("fetch", async () => new Response("down", { status: 503 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await search(new Request("http://test/api?q=x&year=2026", { headers: { cookie } }), {});
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: "Spotify 503 on the token request" });
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("auth on every admin route", () => {
   it("401s without a session", async () => {

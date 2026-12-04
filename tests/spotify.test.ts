@@ -113,6 +113,19 @@ describe("searchAlbums", () => {
     expect(hits.map((h) => h.id)).toEqual([ID]);
     expect(calls.some((c) => c.includes("/search"))).toBe(false);
   });
+  it("says what Spotify answered, and how long to wait", async () => {
+    const fn = (async (url: string) =>
+      url.includes("accounts.spotify.com")
+        ? Response.json({ access_token: "tok", expires_in: 3600 })
+        : new Response("slow down", { status: 429, headers: { "retry-after": "30" } })) as unknown as typeof fetch;
+    await expect(searchAlbums("x", 2026, fn)).rejects.toThrow("Spotify 429 on the search, retry after 30s");
+  });
+  it("names a refused token request and an unanswered one", async () => {
+    const refused = (async () => new Response("no", { status: 400 })) as unknown as typeof fetch;
+    await expect(searchAlbums("x", 2026, refused)).rejects.toThrow("Spotify 400 on the token request");
+    const down = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+    await expect(searchAlbums("x", 2026, down)).rejects.toThrow("Spotify did not answer the token request");
+  });
   it("fails loudly without credentials", async () => {
     vi.stubEnv("SPOTIFY_CLIENT_ID", "");
     await expect(searchAlbums("x", 2026, fakeFetch({}).fn)).rejects.toThrow(/SPOTIFY_CLIENT_ID/);

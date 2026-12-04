@@ -6,6 +6,23 @@ import type { Track } from "./types";
 const API = "https://api.spotify.com/v1";
 const market = () => process.env.SPOTIFY_MARKET || "NL";
 
+/** Spotify refused or never answered. The message is shown in the admin. */
+export class SpotifyError extends Error {}
+
+async function call(url: string, init: RequestInit, what: string, fetchFn: typeof fetch) {
+  let res: Response;
+  try {
+    res = await fetchFn(url, init);
+  } catch (cause) {
+    throw new SpotifyError(`Spotify did not answer the ${what}`, { cause });
+  }
+  if (!res.ok) {
+    const wait = res.headers.get("retry-after");
+    throw new SpotifyError(`Spotify ${res.status} on the ${what}${wait ? `, retry after ${wait}s` : ""}`);
+  }
+  return res;
+}
+
 let token: { value: string; expires: number } | null = null;
 
 async function accessToken(fetchFn = fetch) {
@@ -13,15 +30,14 @@ async function accessToken(fetchFn = fetch) {
   const id = process.env.SPOTIFY_CLIENT_ID;
   const secret = process.env.SPOTIFY_CLIENT_SECRET;
   if (!id || !secret) throw new Error("SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set");
-  const res = await fetchFn("https://accounts.spotify.com/api/token", {
+  const res = await call("https://accounts.spotify.com/api/token", {
     method: "POST",
     headers: {
       Authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: "grant_type=client_credentials",
-  });
-  if (!res.ok) throw new Error(`Spotify token request failed: ${res.status}`);
+  }, "token request", fetchFn);
   const data = await res.json();
   token = { value: data.access_token, expires: Date.now() + data.expires_in * 1000 };
   return token.value;
@@ -33,8 +49,9 @@ export function resetSpotifyToken() {
 
 async function get(pathOrUrl: string, fetchFn = fetch) {
   const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${API}${pathOrUrl}`;
-  const res = await fetchFn(url, { headers: { Authorization: `Bearer ${await accessToken(fetchFn)}` } });
-  if (!res.ok) throw new Error(`Spotify ${res.status} on ${url}`);
+  const headers = { Authorization: `Bearer ${await accessToken(fetchFn)}` };
+  const what = new URL(url).pathname.endsWith("/search") ? "search" : "album lookup";
+  const res = await call(url, { headers }, what, fetchFn);
   return res.json();
 }
 
