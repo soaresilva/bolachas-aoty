@@ -82,6 +82,12 @@ if (!write) {
     check("reorder accepted", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: [...ids].reverse() })).status === 200);
     check("stale reorder refused", (await admin(`/api/admin/lists/${YEAR}/order`, "POST", { ids: ids.slice(1) })).status === 400);
 
+    // What a hidden page looks like: Next's not-found noindex, and no album
+    // anywhere in it. (Its "No list here" text is no use: every page's payload
+    // carries it, published or not.)
+    const isHidden = (html) =>
+      html.includes('<meta name="robots" content="noindex"') && fixture.candidates.every((c) => !html.includes(c.album));
+
     // Freshness: every edit must show on the very first public request after it.
     await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: true });
     for (const n of [1, 2, 3]) {
@@ -90,9 +96,11 @@ if (!write) {
       const html = await (await get(`/${YEAR}`)).text();
       check(`edit ${n} visible on the first request`, html.includes(marker));
     }
+    // Keeps the hidden checks below honest: they must be able to say no.
+    check("a published list doesn't look hidden", !isHidden(await (await get(`/${YEAR}`)).text()));
     await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: false });
     const hidden = await (await get(`/${YEAR}`)).text();
-    check("unpublished list hides its albums", !hidden.includes(fixture.candidates[0].album) && hidden.includes("No list here"));
+    check("unpublished list hides its albums", isHidden(hidden));
 
     // Today's view: copy, re-rank, publish; each step visible on the next request.
     const post = (path, body) => admin(path, "POST", body);
@@ -103,7 +111,7 @@ if (!write) {
     await post(`/api/admin/entries/${order[0]}/today`, { place: "off" });
     await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: true });
     const draft = await (await get(`/${YEAR}/today`)).text();
-    check("unpublished today view is hidden", draft.includes("No list here"));
+    check("unpublished today view is hidden", isHidden(draft));
     check("no toggle before today is published", !(await (await get(`/${YEAR}`)).text()).includes("Version of this list"));
 
     const note = `smoke-today-${Date.now()}`;
@@ -117,7 +125,7 @@ if (!write) {
     const card = await get(`/${YEAR}/today/opengraph-image`);
     check("today share card renders", card.status === 200 && card.headers.get("content-type") === "image/png", String(card.status));
     await admin(`/api/admin/lists/${YEAR}`, "PATCH", { published: false });
-    check("unpublishing the original hides today too", (await (await get(`/${YEAR}/today`)).text()).includes("No list here"));
+    check("unpublishing the original hides today too", isHidden(await (await get(`/${YEAR}/today`)).text()));
     const todayExport = await admin(`/api/admin/lists/${YEAR}/export?view=today`);
     check("today export downloads", todayExport.status === 200 && /-today\.html/.test(todayExport.headers.get("content-disposition") ?? ""));
 
