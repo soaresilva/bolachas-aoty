@@ -23,7 +23,15 @@ const get = (path, init = {}) => fetch(base + path, { redirect: "manual", ...ini
 
 // --- read-only ---
 const root = await get("/");
-check("/ redirects to the featured year", root.status === 307 && /\/\d{4}$/.test(root.headers.get("location") ?? ""), String(root.status));
+check("/ redirects to a year", root.status === 307 && /\/\d{4}$/.test(root.headers.get("location") ?? ""), String(root.status));
+const home = await (await get(new URL(root.headers.get("location"), base).pathname)).text();
+// A fresh database has nothing published; anywhere else the front door must show a list.
+check("/ leads to a published list", write || !home.includes("No list here"));
+const robots = await get("/robots.txt");
+check("robots.txt is served", robots.status === 200 && (await robots.text()).includes("Sitemap:"));
+const sitemap = await get("/sitemap.xml");
+check("sitemap.xml is served", sitemap.status === 200 && (await sitemap.text()).includes("<urlset"));
+check("returning artists page renders", (await get("/artists")).status === 200);
 check("admin API refuses anonymous", (await get(`/api/admin/lists/${YEAR}`)).status === 401);
 check(
   "import refuses a wrong token",

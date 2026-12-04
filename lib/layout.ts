@@ -30,3 +30,24 @@ export function splitNumbering<T extends { artist: string; album: string }>(
   );
   return { numbered: ranked.slice(0, after), alphabetical };
 }
+
+/** Spotify serves each cover at 640px and, under a sibling id, at 300px.
+ * Undefined for anything else (Bandcamp covers, an unknown URL shape). */
+export function coverSrcSet(url: string): string | undefined {
+  const match = /^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)b273([0-9a-f]+)$/.exec(url);
+  return match ? `${match[1]}1e02${match[2]} 300w, ${url} 640w` : undefined;
+}
+
+export const JUMP_SIZE = 25;
+
+/** Jump links for a long list: one per block of JUMP_SIZE numbered albums,
+ * plus one for the unnumbered section. Empty when there'd be only one. */
+export function jumpLinks(numbered: { id: number }[], unnumbered: number): { label: string; target: number | null }[] {
+  const links: { label: string; target: number | null }[] = [];
+  for (let i = 0; i < numbered.length; i += JUMP_SIZE) {
+    const last = Math.min(i + JUMP_SIZE, numbered.length);
+    links.push({ label: last === i + 1 ? `${last}` : `${i + 1}–${last}`, target: numbered[i].id });
+  }
+  if (unnumbered > 0) links.push({ label: "A–Z", target: null });
+  return links.length > 1 ? links : [];
+}

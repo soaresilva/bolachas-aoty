@@ -18,3 +18,9 @@ body {
   background: #09090b;
   color: #f4f4f5;
 }
+
+/* The album a shared link points at. */
+li:target {
+  outline: 3px solid var(--color-navy);
+  outline-offset: 8px;
+}

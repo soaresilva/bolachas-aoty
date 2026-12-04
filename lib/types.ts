@@ -58,3 +58,7 @@ export type ListWithEntries = List & {
 };
 
 export type View = "then" | "today";
+
+/** One ranked album on a published list. `position` is null where the list
+ * doesn't show a number for it. */
+export type Appearance = { id: number; year: number; artist: string; album: string; position: number | null };

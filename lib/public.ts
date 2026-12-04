@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { getDb } from "./db";
-import { getListWithEntries, listPublishedYears } from "./repo";
+import { SCRATCH_YEAR } from "./config";
+import { getListWithEntries, listPublishedAppearances, listPublishedYears } from "./repo";
 import type { ListWithEntries, View } from "./types";
 
 /** What the public may see of a list: null unless published (the today view
@@ -26,4 +27,10 @@ export async function getPublishedList(year: number, view: View = "then"): Promi
 export async function getPublishedYears() {
   await connection();
   return listPublishedYears(getDb());
+}
+
+/** Every album on every published list, for the links between an artist's years. */
+export async function getPublishedAppearances() {
+  await connection();
+  return listPublishedAppearances(getDb(), SCRATCH_YEAR);
 }

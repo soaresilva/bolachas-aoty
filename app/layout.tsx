@@ -1,18 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Inter } from "next/font/google";
+import { SITE_URL } from "@/lib/config";
 import "./globals.css";
 
 // Inter, as on bolachas.org.
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
-// Absolute base for share-card URLs: SITE_URL if set, else Vercel's production domain.
-const siteUrl =
-  process.env.SITE_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
-
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: { default: "Bolachas: albums of the year", template: "%s · Bolachas" },
   description: "Favorite albums of the year, by Bolachas.",
 };

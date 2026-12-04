@@ -1,7 +1,7 @@
 import type { Candidate, ImportPayload } from "./contract";
 import type { Db } from "./db";
 import { checkPermutation, placeAt, without } from "./order";
-import type { Entry, List, ListWithEntries } from "./types";
+import type { Appearance, Entry, List, ListWithEntries } from "./types";
 
 export class NotFound extends Error {}
 export class Invalid extends Error {}
@@ -377,4 +377,17 @@ export async function listYears(db: Db, { published = false } = {}): Promise<num
     `SELECT year FROM lists ${published ? "WHERE published" : ""} ORDER BY year DESC`,
   );
   return rows.map((r) => r.year);
+}
+
+/** Every ranked album of every published list: what the "also on the list in"
+ * lines and /artists are built from. The scratch year is left out. */
+export async function listPublishedAppearances(db: Db, scratchYear: number): Promise<Appearance[]> {
+  return db.query<Appearance>(
+    `SELECT e.id, l.year, e.artist, e.album,
+       CASE WHEN l.unranked_after IS NULL OR e.position <= l.unranked_after THEN e.position END AS position
+     FROM entries e JOIN lists l ON l.id = e.list_id
+     WHERE l.published AND e.status = 'ranked' AND l.year <> $1
+     ORDER BY l.year DESC, e.position`,
+    [scratchYear],
+  );
 }

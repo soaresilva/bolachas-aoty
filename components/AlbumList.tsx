@@ -1,7 +1,11 @@
-import { splitNumbering, splitRanked } from "@/lib/layout";
+import Link from "next/link";
+import { albumAnchor, albumHref, otherYears } from "@/lib/artists";
+import { coverSrcSet, jumpLinks, splitNumbering, splitRanked } from "@/lib/layout";
 import { linkSite, newTabForBandcamp, paragraphs, pickedTracks, titleLink, trackUrl } from "@/lib/text";
-import type { ListWithEntries, View } from "@/lib/types";
+import type { Appearance, ListWithEntries, View } from "@/lib/types";
 import { dropped, movement, movementLabel, todayView, type Movement } from "@/lib/views";
+import { AlbumLink } from "./AlbumLink";
+import { ScrollToHash } from "./ScrollToHash";
 import { SiteShell } from "./SiteShell";
 
 function Text({ text, className }: { text: string; className?: string }) {
@@ -29,6 +33,8 @@ function Cover({ e, compact = false }: { e: Entry; compact?: boolean }) {
       {/* eslint-disable-next-line @next/next/no-img-element -- Spotify's and Bandcamp's CDNs serve sized covers already */}
       <img
         src={e.cover_url}
+        srcSet={coverSrcSet(e.cover_url)}
+        sizes="(min-width: 640px) 260px, calc(100vw - 2rem)"
         alt=""
         width={640}
         height={640}
@@ -52,7 +58,7 @@ function Badge({ move }: { move: Movement }) {
   );
 }
 
-function Details({ e, compact = false, numbered = true, move }: { e: Entry; compact?: boolean; numbered?: boolean; move?: Movement | null }) {
+function Details({ e, compact = false, numbered = true, move, also }: { e: Entry; compact?: boolean; numbered?: boolean; move?: Movement | null; also: Appearance[] }) {
   const picks = pickedTracks(e.tracks, e.picks);
   const link = titleLink(e);
   return (
@@ -94,6 +100,22 @@ function Details({ e, compact = false, numbered = true, move }: { e: Entry; comp
         </ul>
       )}
       {e.blurb && <Text text={e.blurb} className={`mt-5 max-w-prose space-y-4 ${compact ? "mx-auto text-base" : "text-lg"} leading-relaxed`} />}
+      {also.length > 0 && (
+        <p className="mt-4 text-sm text-ink">
+          Also on the list:{" "}
+          {also.map((a, i) => (
+            <span key={a.id}>
+              {i > 0 && ", "}
+              <a href={albumHref(a)} title={a.album} className="underline underline-offset-4 hover:text-navy">
+                {a.position === null ? a.year : `#${a.position} in ${a.year}`}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+      <p className="mt-3">
+        <AlbumLink anchor={albumAnchor(e.id)} name={`${e.artist}, ${e.album}`} />
+      </p>
     </div>
   );
 }
@@ -101,17 +123,20 @@ function Details({ e, compact = false, numbered = true, move }: { e: Entry; comp
 /** The list as visitors see it. Shared by the public page and the admin
  * preview. `view` picks the list at the time or today's; `toggle` (set when
  * both can be seen) is where each lives; `years` are the published lists,
- * for the links between years. */
+ * for the links between years; `appearances` are their albums, for the
+ * links between an artist's years. */
 export function AlbumList({
   list: source,
   view = "then",
   toggle,
   years = [],
+  appearances = [],
 }: {
   list: ListWithEntries;
   view?: View;
   toggle?: Record<View, string>;
   years?: { year: number; today: boolean }[];
+  appearances?: Appearance[];
 }) {
   const list = view === "today" ? todayView(source) : source;
   // todayView overwrote `position` with today's rank, so compare the source entries.
@@ -120,8 +145,25 @@ export function AlbumList({
   const gone = view === "today" ? dropped(source) : [];
   const { numbered, alphabetical } = splitNumbering(list.ranked, list.unranked_after);
   const { top, rest } = splitRanked(numbered);
+  const jumps = jumpLinks(numbered, alphabetical.length);
+  const alsoOf = otherYears(appearances, list.year);
+  const yearNav = (label: string, className: string) =>
+    years.length > 1 && (
+      <nav aria-label={label} className={`flex flex-wrap justify-center gap-4 text-base font-bold ${className}`}>
+        {years.map(({ year, today }) =>
+          year === list.year ? (
+            <span key={year} aria-current="page" className="text-navy">{year}</span>
+          ) : (
+            // Stay in the today view where the other year has one.
+            <a key={year} href={view === "today" && today ? `/${year}/today` : `/${year}`} className="text-ink underline hover:text-navy">{year}</a>
+          ),
+        )}
+        <Link href="/artists" className="text-ink underline hover:text-navy">Returning artists</Link>
+      </nav>
+    );
   return (
     <SiteShell>
+      <ScrollToHash />
       <main className="mx-auto w-full max-w-4xl px-4 pb-20 sm:px-6">
         <header className="pt-12 pb-12 text-center sm:pt-16">
           <p className="text-sm font-bold uppercase tracking-wider text-ink">
@@ -158,25 +200,23 @@ export function AlbumList({
               ))}
             </ul>
           )}
-          {years.length > 1 && (
-            <nav aria-label="Other years" className="mt-8 flex justify-center gap-4 text-base font-bold">
-              {years.map(({ year, today }) =>
-                year === list.year ? (
-                  <span key={year} aria-current="page" className="text-navy">{year}</span>
-                ) : (
-                  // Stay in the today view where the other year has one.
-                  <a key={year} href={view === "today" && today ? `/${year}/today` : `/${year}`} className="text-ink underline hover:text-navy">{year}</a>
-                ),
-              )}
+          {yearNav("Other years", "mt-8")}
+          {jumps.length > 0 && (
+            <nav aria-label="Jump to a part of the list" className="mt-6 flex flex-wrap justify-center gap-2 text-sm font-bold">
+              {jumps.map(({ label, target }) => (
+                <a key={label} href={target === null ? "#alphabetical" : `#${albumAnchor(target)}`} className="border-2 border-black px-3 py-1 tabular-nums hover:bg-navy hover:text-white">
+                  {label}
+                </a>
+              ))}
             </nav>
           )}
         </header>
 
         <ol className="divide-y divide-black/15 border-t border-black/15">
           {top.map((e) => (
-            <li key={e.id} id={`n${e.position}`} className="grid gap-6 py-10 sm:grid-cols-[260px_1fr] sm:gap-8">
+            <li key={e.id} id={albumAnchor(e.id)} className="grid gap-6 py-10 sm:grid-cols-[260px_1fr] sm:gap-8">
               <Cover e={e} />
-              <Details e={e} move={moveOf(e)} />
+              <Details e={e} move={moveOf(e)} also={alsoOf(e.artist)} />
             </li>
           ))}
         </ol>
@@ -184,10 +224,10 @@ export function AlbumList({
         {rest.length > 0 && (
           <ol className="grid gap-x-8 gap-y-12 border-t border-black/15 pt-10 sm:grid-cols-2">
             {rest.map((e) => (
-              <li key={e.id} id={`n${e.position}`} className="min-w-0">
+              <li key={e.id} id={albumAnchor(e.id)} className="min-w-0">
                 <Cover e={e} compact />
                 <div className="mt-5">
-                  <Details e={e} compact move={moveOf(e)} />
+                  <Details e={e} compact move={moveOf(e)} also={alsoOf(e.artist)} />
                 </div>
               </li>
             ))}
@@ -201,10 +241,10 @@ export function AlbumList({
             </h2>
             <ul className="grid gap-x-8 gap-y-12 sm:grid-cols-2">
               {alphabetical.map((e) => (
-                <li key={e.id} id={`a${e.id}`} className="min-w-0">
+                <li key={e.id} id={albumAnchor(e.id)} className="min-w-0">
                   <Cover e={e} compact />
                   <div className="mt-5">
-                    <Details e={e} compact numbered={false} move={moveOf(e)} />
+                    <Details e={e} compact numbered={false} move={moveOf(e)} also={alsoOf(e.artist)} />
                   </div>
                 </li>
               ))}
@@ -233,6 +273,13 @@ export function AlbumList({
             </ul>
           </section>
         )}
+
+        <footer className="mt-14 border-t border-black/15 pt-10 text-center">
+          {yearNav("More years", "")}
+          <p className="mt-6">
+            <a href="#top" className="text-base underline underline-offset-4 hover:text-navy">Back to the top</a>
+          </p>
+        </footer>
       </main>
     </SiteShell>
   );

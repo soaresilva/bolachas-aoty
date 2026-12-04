@@ -3,7 +3,8 @@
 Bolachas' favorite albums of the year: a public, ranked list page plus a small
 admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
 
-- **Public:** `/<year>` (e.g. `/2026`). Each album shows its position, cover, artist, album, label, up to two key tracks (linked to Spotify) and your text. `/` redirects to the featured year (`FEATURED_YEAR`), each year has a share card at `/<year>/opengraph-image`, and once more than one year is published the header links between them. A list can carry links (the year's playlists), shown as buttons under the intro and in the WordPress export. A list can also number only its first N albums (the admin's "Number only the first N" box, `unranked_after`): the rest are listed after them in alphabetical order of artist (accents, case and a leading "The" ignored), without a number, in their own section.
+- **Public:** `/<year>` (e.g. `/2026`). Each album shows its position, cover, artist, album, label, up to two key tracks (linked to Spotify) and your text. `/` redirects to the newest published year (to `FEATURED_YEAR` while nothing is published), each year has a share card at `/<year>/opengraph-image`, and once more than one year is published the header links between them. A list can carry links (the year's playlists), shown as buttons under the intro and in the WordPress export. A list can also number only its first N albums (the admin's "Number only the first N" box, `unranked_after`): the rest are listed after them in alphabetical order of artist (accents, case and a leading "The" ignored), without a number, in their own section.
+- **Finding your way:** every album has a "Link" to itself (`/<year>#album-<id>`, which survives re-ranking). Lists over 25 albums have jump links, and the year links repeat at the bottom. An album whose artist is on another year's list says so, and `/artists` collects everyone on more than one. Names match whole (accents, case and a leading "The" ignored), so a collaboration ("A, B") doesn't count for A. `/robots.txt` and `/sitemap.xml` list the published pages.
 - **Today view:** `/<year>/today`, how that year looks to you now. A second ranking over the same albums, with its own publish switch. Once it and the list are both published, both pages get an "At the time | Today" toggle. Each album shows how it moved (up/down N and its old number, or "New"), and a closing section names the albums that fell off. It has its own share card. See "Today view" below.
 - **Admin:** `/admin`, behind a single password. It opens the featured year; `/admin?year=2025` (or the year links in the header) edits another. It has:
   - a drag-and-drop ranked list (with up/down buttons and "move to #N" too)
@@ -65,7 +66,7 @@ aoty_seed.py                                 POST /api/admin/import  (Bearer AOT
 | `AOTY_IMPORT_TOKEN` | bearer token for `/api/admin/import`; the same value goes in spotify-curator's `.env` |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | any Spotify app (client-credentials flow, no user login); used by "Add an album" |
 | `SPOTIFY_MARKET` | optional, default `NL` |
-| `FEATURED_YEAR` | optional, default `2026`; where `/` redirects, and the year `/admin` edits |
+| `FEATURED_YEAR` | optional, default `2026`; the year `/admin` edits, and where `/` goes while nothing is published |
 | `SITE_URL` | optional; absolute base URL for share cards (defaults to Vercel's production domain) |
 
 Changing the password or the secret logs out every existing session.

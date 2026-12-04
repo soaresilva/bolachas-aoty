@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getPublishedList, getPublishedYears } from "@/lib/public";
+import { getPublishedAppearances, getPublishedList, getPublishedYears } from "@/lib/public";
 import type { View } from "@/lib/types";
 import { todayView } from "@/lib/views";
 import { AlbumList } from "./AlbumList";
@@ -35,7 +35,8 @@ async function YearList({ params, view }: { params: Params; view: View }) {
   const list = await load(params, view);
   if (!list) notFound();
   const toggle = list.today_published ? { then: `/${list.year}`, today: `/${list.year}/today` } : undefined;
-  return <AlbumList list={list} view={view} toggle={toggle} years={await getPublishedYears()} />;
+  const [years, appearances] = await Promise.all([getPublishedYears(), getPublishedAppearances()]);
+  return <AlbumList list={list} view={view} toggle={toggle} years={years} appearances={appearances} />;
 }
 
 export function YearPage({ params, view }: { params: Params; view: View }) {
