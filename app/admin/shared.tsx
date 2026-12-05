@@ -8,7 +8,9 @@ import {
   closestCenter,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -48,15 +50,20 @@ export const button =
 export const input =
   "w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 outline-none focus:border-zinc-400";
 
-/** A drag-and-drop list. `onReorder` gets every id in the new order. */
+/** A drag-and-drop list. `onReorder` gets every id in the new order.
+ * Dragging is off while `busy`: each drop saves the whole order and then
+ * reloads, so a second drop mid-save could reach the server first (and be
+ * overwritten by the older one) or be snapped back by the first reload. */
 export function SortableList({
   entries,
   onReorder,
+  busy,
   empty,
   children,
 }: {
   entries: Entry[];
   onReorder: (ids: number[]) => void;
+  busy: boolean;
   empty: string;
   children: (entry: Entry, index: number, handle: React.ReactNode) => React.ReactNode;
 }) {
@@ -68,15 +75,28 @@ export function SortableList({
 
   function onDragEnd({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return;
-    onReorder(arrayMove(ids, ids.indexOf(Number(active.id)), ids.indexOf(Number(over.id))));
+    const from = ids.indexOf(Number(active.id));
+    const to = ids.indexOf(Number(over.id));
+    if (from === -1 || to === -1) return;
+    onReorder(arrayMove(ids, from, to));
   }
 
+  // Screen readers hear album names and places, not database ids.
+  const name = (id: UniqueIdentifier) => entries.find((e) => e.id === Number(id))?.album ?? "album";
+  const at = (id: UniqueIdentifier) => ids.indexOf(Number(id)) + 1;
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${name(active.id)}, #${at(active.id)}.`,
+    onDragOver: ({ active, over }) => (over ? `${name(active.id)} moves to #${at(over.id)}.` : undefined),
+    onDragEnd: ({ active, over }) => (over ? `Dropped ${name(active.id)} at #${at(over.id)}.` : `Dropped ${name(active.id)}.`),
+    onDragCancel: ({ active }) => `Cancelled. ${name(active.id)} stays at #${at(active.id)}.`,
+  };
+
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{ announcements }}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy} disabled={busy}>
         <ol className="mt-4 divide-y divide-zinc-800 border-y border-zinc-800">
           {entries.map((e, i) => (
-            <SortableRow key={e.id} entry={e}>
+            <SortableRow key={e.id} entry={e} busy={busy}>
               {(handle) => children(e, i, handle)}
             </SortableRow>
           ))}
@@ -87,12 +107,14 @@ export function SortableList({
   );
 }
 
-function SortableRow({ entry, children }: { entry: Entry; children: (handle: React.ReactNode) => React.ReactNode }) {
+function SortableRow({ entry, busy, children }: { entry: Entry; busy: boolean; children: (handle: React.ReactNode) => React.ReactNode }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id });
   return (
     <li
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      // Translate only: without a drag overlay, dnd-kit scales the dragged row
+      // to the size of the row under it, squashing tall rows over short ones.
+      style={{ transform: CSS.Translate.toString(transform), transition }}
       className={isDragging ? "relative z-10 bg-zinc-900 shadow-xl" : undefined}
     >
       {children(
@@ -100,7 +122,7 @@ function SortableRow({ entry, children }: { entry: Entry; children: (handle: Rea
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
-          className="cursor-grab touch-none px-1 text-zinc-500 hover:text-zinc-200"
+          className={`touch-none px-1 text-zinc-500 ${busy ? "cursor-wait opacity-40" : "cursor-grab hover:text-zinc-200 active:cursor-grabbing"}`}
           aria-label={`Drag ${entry.album}`}
         >
           ⠿

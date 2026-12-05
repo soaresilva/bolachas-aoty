@@ -260,7 +260,7 @@ function RankedList({
         </div>
       )}
       {filter === "all" ? (
-        <SortableList entries={list.ranked} onReorder={onReorder} empty="Nothing ranked yet. Add albums from the shortlist below.">
+        <SortableList entries={list.ranked} onReorder={onReorder} busy={busy} empty="Nothing ranked yet. Add albums from the shortlist below.">
           {(e, i, handle) => (
             <EntryRow entry={e} busy={busy} run={run} handle={handle}>
               <button className={button} disabled={busy || i === 0} onClick={() => place(e.id, i)} aria-label="Move up">↑</button>

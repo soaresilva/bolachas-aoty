@@ -60,7 +60,7 @@ export function TodayList({ list, busy, run, setList }: Props) {
           Today&apos;s list <span className="text-zinc-500">({list.today.length})</span>
         </h2>
         <p className="mt-1 text-sm text-zinc-500">Drag to reorder (or focus the handle and use arrow keys), or type a position.</p>
-        <SortableList entries={list.today} onReorder={onReorder} empty="Empty. Add albums from below.">
+        <SortableList entries={list.today} onReorder={onReorder} busy={busy} empty="Empty. Add albums from below.">
           {(e, i, handle) => {
             const move = movement(e, list);
             return (
