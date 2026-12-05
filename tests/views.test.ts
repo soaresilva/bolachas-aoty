@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AlbumList } from "@/components/AlbumList";
-import { adminView } from "@/lib/config";
+import { FEATURED_YEAR, adminView, defaultAdminView } from "@/lib/config";
 import { renderWordPressHtml } from "@/lib/export";
 import type { Entry, ListWithEntries } from "@/lib/types";
 import { dropped, movement, movementLabel, todayView } from "@/lib/views";
@@ -134,7 +134,12 @@ describe("the page", () => {
 });
 
 describe("adminView", () => {
-  it("is today only when asked", () => {
+  it("is the view asked for, else the fallback", () => {
     expect([adminView("today"), adminView(["today"]), adminView("x"), adminView(undefined), adminView(null)]).toEqual(["today", "today", "then", "then", "then"]);
+    expect([adminView("then", "today"), adminView(undefined, "today"), adminView("x", "today")]).toEqual(["then", "today", "today"]);
+  });
+
+  it("opens earlier years in the today view and the featured year as it was", () => {
+    expect([defaultAdminView(FEATURED_YEAR), defaultAdminView(FEATURED_YEAR - 1), defaultAdminView(2010)]).toEqual(["then", "today", "today"]);
   });
 });

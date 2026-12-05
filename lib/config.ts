@@ -10,9 +10,17 @@ export function adminYear(raw: string | string[] | undefined): number {
   return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : FEATURED_YEAR;
 }
 
-/** Which of a year's two lists a page is about: ?view=today, else the original. */
-export function adminView(raw: string | string[] | null | undefined): "then" | "today" {
-  return (Array.isArray(raw) ? raw[0] : raw) === "today" ? "today" : "then";
+/** Which of a year's two lists a page is about: ?view=today or ?view=then,
+ * else `fallback`. */
+export function adminView(raw: string | string[] | null | undefined, fallback: "then" | "today" = "then"): "then" | "today" {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return v === "today" || v === "then" ? v : fallback;
+}
+
+/** The view /admin opens a year in: the list at the time for the featured
+ * year, still being made; how you see it today for every earlier one. */
+export function defaultAdminView(year: number): "then" | "today" {
+  return year === FEATURED_YEAR ? "then" : "today";
 }
 
 /** The years the admin links to: every list, the featured year, and the one open. */

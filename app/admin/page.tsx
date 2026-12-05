@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { adminView, adminYear, adminYears } from "@/lib/config";
+import { adminView, adminYear, adminYears, defaultAdminView } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { listYears } from "@/lib/repo";
 import { AdminApp } from "./AdminApp";
@@ -9,7 +9,7 @@ async function Gate({ searchParams }: { searchParams: PageProps<"/admin">["searc
   await requireAdminPage();
   const params = await searchParams;
   const year = adminYear(params.year);
-  const view = adminView(params.view);
+  const view = adminView(params.view, defaultAdminView(year));
   const years = adminYears(await listYears(getDb()), year);
   return <AdminApp key={`${year}-${view}`} year={year} view={view} years={years} />;
 }

@@ -65,7 +65,7 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
             y === year ? (
               <span key={y} className="mx-1 text-zinc-100">{y}</span>
             ) : (
-              <Link key={y} href={`/admin?year=${y}&view=${view}`} className="mx-1 underline hover:text-zinc-200">{y}</Link>
+              <Link key={y} href={`/admin?year=${y}`} className="mx-1 underline hover:text-zinc-200">{y}</Link>
             ),
           )}
         </p>
