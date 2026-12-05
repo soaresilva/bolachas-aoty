@@ -54,3 +54,9 @@ export function album(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+/** v3: play counts from the whole history (aoty_history.py): one album
+ * already ranked, one discovered later. */
+export const fixtureV3 = JSON.parse(
+  readFileSync(new URL("../contracts/fixtures/aoty_import_v3.json", import.meta.url), "utf8"),
+);

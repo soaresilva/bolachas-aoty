@@ -8,7 +8,7 @@ admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
 - **Today view:** `/<year>/today`, how that year looks to you now. A second ranking over the same albums, with its own publish switch. Once it and the list are both published, both pages get an "At the time | Today" toggle. Each album shows how it moved (up/down N and its old number, or "New"), and a closing section names the albums that fell off. It has its own share card. See "Today view" below.
 - **Admin:** `/admin`, behind a single password. It opens the featured year; `/admin?year=2025` (or the year links in the header) edits another. It has:
   - a drag-and-drop ranked list (with up/down buttons and "move to #N" too), under a count of how many of its albums have text, key tracks and a Bandcamp page, with a filter for the ones missing any of them (no dragging while filtered)
-  - a shortlist of candidates sorted by how much you listened to them
+  - a shortlist of candidates sorted by how much you listened to them. Every album shows its plays and, once spotify-curator's `aoty_history.py` has run, when you last played it
   - Spotify search, to add albums: it only offers full albums released in the list's year (no singles, EPs or compilations). A pasted Spotify album link adds any release.
   - a per-album editor for label, Bandcamp page, key tracks and text. The album title on the public page links to the Bandcamp page, in a new tab, or to the album on Spotify when there is none (spotify-curator's `aoty_bandcamp.py` fills these in for a whole list)
   - a draft preview and a publish toggle
@@ -22,6 +22,8 @@ from its `aoty_list.py --push`. See "Import contract" below.
 ## Today view
 
 In `/admin?year=2021`, switch to **Today** and press **Start today's list**. It copies the ranking once; there is no way to copy again or delete it from the admin, so a re-ranking can't be lost by a click. Then reorder, remove albums, and add others: from the original's shortlist and dismissed albums, or from Spotify search (those are marked as discovered later and never show up in the original's shortlist). Publish with the checkbox; later edits are live.
+
+Albums discovered later also come from your listening history: spotify-curator's `aoty_history.py --push` adds, for each year, the albums of that year you played most that never made its list (contract v3, `later: true`). Under "Not on today's list" they can be added, or dismissed into "Dismissed later" (and restored from there). An album wrongly sitting on the original's shortlist or dismissed list can be moved to "Discovered later" with **Found later**. None of this touches the list at the time.
 
 | | At the time | Today |
 | --- | --- | --- |
@@ -125,7 +127,7 @@ Test files run one at a time (`fileParallelism: false` in `vitest.config.mts`): 
 
 `scripts/smoke.mjs` is the slower end-to-end check, run before shipping and against production after a deploy. It exercises auth refusals, the album search filter, every edit (both views), publish/unpublish, and that the public page shows each change on the very first request. On a non-local URL it only reads unless `SMOKE_WRITE=1`. Write checks use a scratch 2099 list and delete it at the end; `DELETE /api/admin/lists/2099` is the only delete there is (any other year is refused).
 
-## Import contract (v1 and v2)
+## Import contract (v1, v2 and v3)
 
 `POST /api/admin/import` with `Authorization: Bearer $AOTY_IMPORT_TOKEN`:
 
@@ -147,7 +149,13 @@ The reply is `{"created": N, "updated": N, "ranked": N, "year": 2026}`.
 - Optional `picks` (up to two track ids of that album) and `blurb` per candidate, and `links` (`[{label, url}]`, https only) for the list. They only fill what's still empty: the first import sets them, and a re-import never overwrites a pick, text or link you edited. (If you clear one on purpose, the next import fills it again.) The reply reports what was filled: `"filled": {"picks": N, "blurbs": N, "links": true, "unranked_after": true}`. `unranked_after` (list level, optional) works the same way: it is set only while the list has none, so a value you typed in the admin stays.
 - `spotify_album_id` may be `ext:<url>` for an album that isn't on Spotify (2025: Frog Eyes and Hotline TNT pulled their catalogs). Its `spotify_url` is then the Bandcamp page, `tracks` is empty (so no key tracks), and the page labels the link by site ("on Bandcamp").
 
-v1 payloads can't carry ranks, picks, blurbs, links or null counts. The schema is in `lib/contract.ts`. `contracts/fixtures/aoty_import_v1.json` and `aoty_import_v2.json` are the shared fixtures: spotify-curator's tests check that `aoty_seed.build_payload` and `aoty_list.build_payload` produce them, and this repo's tests parse and import them. A breaking change needs a new version on both sides.
+**v3** (`aoty_history.py`, play counts from your whole listening history) is v2 plus, per candidate:
+- `later` (optional): a later discovery. A new album with it lands only in the Today view. An album already on the site keeps its side whatever it says: one found at the time stays so (a ranked album is never touched), and a later discovery stays one while each import says `later` (an import without it, like the seed's, makes it part of the original, as in v1 and v2).
+- `last_played` (optional ISO date-time, may be `null`): when you last played the album. `null` or absent keeps the stored one.
+
+The import token may also `GET /api/admin/lists/<year>`: `aoty_history.py` reads what's on each year, and sends albums already there with their own artist, album, tracks and `later`, so only the counts and last play change.
+
+v1 payloads can't carry ranks, picks, blurbs, links or null counts; v1 and v2 can't carry `later` or `last_played`. The schema is in `lib/contract.ts`. `contracts/fixtures/aoty_import_v1.json`, `aoty_import_v2.json` and `aoty_import_v3.json` are the shared fixtures: spotify-curator's tests check that `aoty_seed.build_payload`, `aoty_list.build_payload` and `aoty_history`'s payload produce them, and this repo's tests parse and import them. A breaking change needs a new version on both sides.
 
 ## WordPress
 

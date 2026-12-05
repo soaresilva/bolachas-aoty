@@ -9,9 +9,15 @@ export class Invalid extends Error {}
 const ENTRY_FIELDS = [
   "id", "status", "position", "spotify_album_id", "artist", "album", "label", "release_date",
   "cover_url", "spotify_url", "bandcamp_url", "tracks", "picks", "blurb", "scrobbles", "listens",
-  "today_position", "today_note", "added_later",
+  "today_position", "today_note", "added_later", "last_played",
 ];
-const ENTRY_COLUMNS = ENTRY_FIELDS.join(", ");
+/** The entry columns as selected, from table alias `t` ("" or "e."): the
+ * last play as an ISO string in UTC, the same in tests and production. */
+const columns = (t = "") =>
+  ENTRY_FIELDS.map((f) =>
+    f === "last_played" ? `to_char(${t}last_played AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_played` : `${t}${f}`,
+  ).join(", ");
+const ENTRY_COLUMNS = columns();
 
 export function defaultTitle(year: number) {
   return `Favorite albums of ${year}`;
@@ -47,9 +53,10 @@ export async function getListWithEntries(db: Db, year: number): Promise<ListWith
     ...list,
     ranked: rows.filter((e) => e.status === "ranked"),
     shortlist: rows.filter((e) => e.status === "shortlist" && !e.added_later),
-    dismissed: rows.filter((e) => e.status === "dismissed"),
+    dismissed: rows.filter((e) => e.status === "dismissed" && !e.added_later),
     today: rows.filter((e) => e.today_position !== null).sort((a, b) => a.today_position! - b.today_position!),
-    later: rows.filter((e) => e.added_later),
+    later: rows.filter((e) => e.added_later && e.status !== "dismissed"),
+    later_dismissed: rows.filter((e) => e.added_later && e.status === "dismissed"),
   };
 }
 
@@ -111,7 +118,7 @@ export async function reorder(db: Db, year: number, ids: number[]) {
 
 async function entryWithList(db: Db, id: number) {
   const [row] = await db.query<Entry & { list_id: number; year: number }>(
-    `SELECT ${ENTRY_FIELDS.map((f) => `e.${f}`).join(", ")}, e.list_id, l.year
+    `SELECT ${columns("e.")}, e.list_id, l.year
      FROM entries e JOIN lists l ON l.id = e.list_id WHERE e.id = $1`,
     [id],
   );
@@ -227,7 +234,12 @@ export function importedOrder(payload: ImportPayload): string[] | null {
  * the first import sets them, later ones never overwrite an edit.
  *
  * Imports describe the list at the time: today's ranking, notes and
- * settings are never written. */
+ * settings are never written. A v3 candidate with `later` is a later
+ * discovery: a new album lands only in the Today view. An album already
+ * there keeps its side: one found at the time stays so, and a later
+ * discovery stays one only while every import says `later` (the seed's
+ * imports, without it, make it part of the original, as before).
+ * `last_played` replaces the stored one; null or absent keeps it. */
 export async function importCandidates(db: Db, payload: ImportPayload) {
   const order = importedOrder(payload);
   return db.tx(async (tx) => {
@@ -240,17 +252,19 @@ export async function importCandidates(db: Db, payload: ImportPayload) {
     for (const c of payload.candidates) {
       const [row] = await tx.query<{ id: number; inserted: boolean }>(
         `INSERT INTO entries (list_id, spotify_album_id, artist, album, label, release_date,
-           cover_url, spotify_url, tracks, scrobbles, listens)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+           cover_url, spotify_url, tracks, scrobbles, listens, added_later, last_played)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)
          ON CONFLICT (list_id, spotify_album_id) DO UPDATE
            SET scrobbles = COALESCE(EXCLUDED.scrobbles, entries.scrobbles),
                listens = COALESCE(EXCLUDED.listens, entries.listens),
                artist = EXCLUDED.artist, album = EXCLUDED.album,
-               tracks = EXCLUDED.tracks, added_later = false, updated_at = now()
+               tracks = EXCLUDED.tracks, added_later = entries.added_later AND EXCLUDED.added_later,
+               last_played = COALESCE(EXCLUDED.last_played, entries.last_played), updated_at = now()
          RETURNING id, (xmax = 0) AS inserted`,
         [
           list.id, c.spotify_album_id, c.artist, c.album, c.label, c.release_date,
           c.cover_url, c.spotify_url, JSON.stringify(c.tracks), c.scrobbles, c.listens,
+          c.later ?? false, c.last_played ?? null,
         ],
       );
       entryIds.set(c.spotify_album_id, row.id);
@@ -350,10 +364,30 @@ export async function reorderToday(db: Db, year: number, ids: number[]) {
 }
 
 /** Puts an entry at a rank on today's list (shifting the others), or takes
- * it off. The original list is not affected. */
-export async function placeToday(db: Db, id: number, place: number | "off") {
+ * it off. The original list is not affected.
+ *
+ * Also sorts the albums that only matter today, with or without today's
+ * list started: "later" marks an album that wasn't ranked at the time as
+ * discovered later (off the original shortlist and dismissed list),
+ * "dismissed" says no to a later discovery (off today's list too), and
+ * "shortlist" brings a dismissed one back. */
+export async function placeToday(db: Db, id: number, place: number | "off" | "later" | "dismissed" | "shortlist") {
   return db.tx(async (tx) => {
     const entry = await entryWithList(tx, id);
+    if (place === "later" || place === "dismissed" || place === "shortlist") {
+      if (place === "later" && entry.status === "ranked") throw new Invalid("a ranked album was on the list at the time");
+      if (place !== "later" && !entry.added_later) throw new Invalid("only a later discovery is dismissed or restored here");
+      if (place === "dismissed" && entry.today_position !== null) {
+        await tx.query("UPDATE entries SET today_position = NULL WHERE id = $1", [id]);
+        await writeTodayOrder(tx, entry.list_id, without(await todayOrder(tx, entry.list_id), id));
+      }
+      await tx.query(
+        `UPDATE entries SET added_later = true, status = CASE WHEN $2 = 'later' THEN status ELSE $2 END, updated_at = now()
+         WHERE id = $1`,
+        [id, place],
+      );
+      return entry.year;
+    }
     await startedList(tx, entry.year);
     const order = await todayOrder(tx, entry.list_id);
     if (typeof place === "number") {

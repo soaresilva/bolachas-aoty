@@ -17,7 +17,7 @@ import {
   updateEntry,
   updateList,
 } from "@/lib/repo";
-import { album, fixtureV2, testDb } from "./helpers";
+import { album, fixtureV2, fixtureV3, testDb } from "./helpers";
 
 let t: Awaited<ReturnType<typeof testDb>>;
 beforeAll(async () => {
@@ -140,6 +140,87 @@ describe("albums discovered later", () => {
   });
 });
 
+describe("sorting what only matters today", () => {
+  it("marks an album as found later, with or without today's list started", async () => {
+    const [ranked] = await seed(1);
+    const short = await addEntry(t.db, 2021, album({ album: "Short" }));
+    const gone = await addEntry(t.db, 2021, album({ album: "Gone" }));
+    await placeEntry(t.db, gone.id, "dismissed");
+    await placeToday(t.db, short.id, "later");
+    await placeToday(t.db, gone.id, "later");
+    const list = await get();
+    expect([list.shortlist, list.dismissed]).toEqual([[], []]);
+    expect(list.later.map((e) => e.album)).toEqual(["Short"]);
+    expect(list.later_dismissed.map((e) => e.album)).toEqual(["Gone"]);
+    await expect(placeToday(t.db, ranked, "later")).rejects.toThrow(Invalid);
+  });
+
+  it("dismisses a later discovery off today's list and restores it", async () => {
+    await seed(2);
+    await startToday(t.db, 2021);
+    const e = await addEntry(t.db, 2021, album({ album: "Late" }), { later: true });
+    await placeToday(t.db, e.id, 1);
+    await placeToday(t.db, e.id, "dismissed");
+    let list = await get();
+    expect(await today()).toEqual([[1, "R1"], [2, "R2"]]);
+    expect([list.later, list.dismissed, list.later_dismissed.map((x) => x.album)]).toEqual([[], [], ["Late"]]);
+    await placeToday(t.db, e.id, "shortlist");
+    list = await get();
+    expect([list.later.map((x) => x.album), list.later_dismissed, list.shortlist]).toEqual([["Late"], [], []]);
+  });
+
+  it("only dismisses or restores a later discovery", async () => {
+    const e = await addEntry(t.db, 2021, album());
+    await expect(placeToday(t.db, e.id, "dismissed")).rejects.toThrow(Invalid);
+    await expect(placeToday(t.db, e.id, "shortlist")).rejects.toThrow(Invalid);
+  });
+});
+
+describe("listening history (v3)", () => {
+  const v3 = () => importSchema.parse(structuredClone(fixtureV3));
+
+  it("adds new albums as later discoveries, with their last play", async () => {
+    await importCandidates(t.db, v3());
+    const list = (await getListWithEntries(t.db, 2016))!;
+    expect(list.shortlist.map((e) => e.album)).toEqual(["Stage Four"]);
+    expect(list.later.map((e) => [e.album, e.scrobbles, e.listens, e.last_played])).toEqual([
+      ["Sweet Creep", 40, 20, "2026-11-30T09:00:00Z"],
+    ]);
+  });
+
+  it("refreshes an album already there without moving it to the other side", async () => {
+    const p = v3();
+    const ranked = await addEntry(t.db, 2016, p.candidates[0]);
+    await placeEntry(t.db, ranked.id, 1);
+    const found = await addEntry(t.db, 2016, p.candidates[1], { later: true });
+    await placeToday(t.db, found.id, "dismissed");
+    p.candidates[0].later = true; // even a stray flag can't take a ranked album off the list at the time
+    await importCandidates(t.db, p);
+    const list = (await getListWithEntries(t.db, 2016))!;
+    expect(list.ranked.map((e) => [e.album, e.scrobbles, e.last_played, e.added_later])).toEqual([
+      ["Stage Four", 12, "2025-03-02T21:14:00Z", false],
+    ]);
+    expect(list.later_dismissed.map((e) => [e.album, e.scrobbles])).toEqual([["Sweet Creep", 40]]);
+  });
+
+  it("a null last play keeps the stored one", async () => {
+    await importCandidates(t.db, v3());
+    const p = v3();
+    p.candidates[1].last_played = null;
+    p.candidates[1].scrobbles = 41;
+    await importCandidates(t.db, p);
+    const [e] = (await getListWithEntries(t.db, 2016))!.later;
+    expect([e.scrobbles, e.last_played]).toEqual([41, "2026-11-30T09:00:00Z"]);
+  });
+
+  it("v1 and v2 payloads can't carry later or last_played", () => {
+    for (const version of [1, 2]) {
+      const p = { ...structuredClone(fixtureV3), version };
+      expect(importSchema.safeParse(p).success).toBe(false);
+    }
+  });
+});
+
 describe("what the public sees", () => {
   it("needs both publish switches for today, and never a candidate", async () => {
     await seed();
@@ -152,7 +233,7 @@ describe("what the public sees", () => {
 
     await updateList(t.db, 2021, { published: true, today_published: false });
     expect(publicList(await get(), "today")).toBeNull();
-    expect(publicList(await get(), "then")).toMatchObject({ today: [], later: [] });
+    expect(publicList(await get(), "then")).toMatchObject({ today: [], later: [], later_dismissed: [] });
     expect(await listPublishedYears(t.db)).toEqual([{ year: 2021, today: false }]);
 
     await updateList(t.db, 2021, { today_published: true });

@@ -12,6 +12,10 @@ import { z } from "zod";
 //     only fill fields that are still empty on the site, never your edits.
 //     Optional `unranked_after` (list-level): positions past it are shown
 //     unnumbered, alphabetical by artist. Filled the same way, only while unset.
+// v3: aoty_history.py --push, play counts from the whole listening history.
+//     v2 plus, per candidate, optional `later` (discovered after the fact: a
+//     new album lands only in the Today view; an album already on the site
+//     keeps its side either way) and `last_played` (ISO date-time).
 
 export const trackSchema = z.object({
   id: z.string().min(1),
@@ -44,11 +48,13 @@ export const candidateSchema = z.object({
   rank: z.number().int().min(1).optional(),
   picks: z.array(z.string().min(1)).max(2).optional(),
   blurb: z.string().max(5000).optional(),
+  later: z.boolean().optional(),
+  last_played: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 
 export const importSchema = z
   .object({
-    version: z.union([z.literal(1), z.literal(2)]),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     year: z.number().int().min(2000).max(2100),
     generated_at: z.string(),
     candidates: z.array(candidateSchema).max(500),
@@ -63,6 +69,9 @@ export const importSchema = z
       const v2Only = c.rank !== undefined || c.scrobbles === null || c.listens === null || c.picks || c.blurb !== undefined;
       if (p.version === 1 && v2Only) {
         ctx.addIssue({ code: "custom", path: ["candidates", i], message: "rank, picks, blurb and null play counts need version 2" });
+      }
+      if (p.version < 3 && (c.later !== undefined || c.last_played !== undefined)) {
+        ctx.addIssue({ code: "custom", path: ["candidates", i], message: "later and last_played need version 3" });
       }
       const ids = new Set(c.tracks.map((t) => t.id));
       if (c.picks && (new Set(c.picks).size !== c.picks.length || c.picks.some((id) => !ids.has(id)))) {
@@ -108,9 +117,11 @@ export const listPatchSchema = z
   .partial()
   .strict();
 
-/** Where to put an entry on today's list: a 1-based rank, or off it. */
+/** Where to put an entry on today's list: a 1-based rank, or off it.
+ * "later" marks an album that isn't ranked at the time as discovered later;
+ * "dismissed" and "shortlist" dismiss or restore a later discovery. */
 export const todayPlaceSchema = z.object({
-  place: z.union([z.number().int().min(1), z.literal("off")]),
+  place: z.union([z.number().int().min(1), z.enum(["off", "later", "dismissed", "shortlist"])]),
 });
 
 export const orderSchema = z.object({ ids: z.array(z.number().int()) });

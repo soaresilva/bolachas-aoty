@@ -151,6 +151,11 @@ export function PlaceInput({
   );
 }
 
+/** "2 Mar 2025": a day is enough, and the same on every device. */
+export function lastPlayed(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 export function EntryRow({
   entry,
   busy,
@@ -184,7 +189,12 @@ export function EntryRow({
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{entry.artist} · <span className="italic">{entry.album}</span></p>
           <p className="truncate text-sm text-zinc-500">
-            {[entry.label, entry.release_date, entry.listens != null ? `${entry.listens.toFixed(1)} listens · ${entry.scrobbles} scrobbles` : null]
+            {[
+              entry.label,
+              entry.release_date,
+              entry.listens != null ? `${entry.listens.toFixed(1)} listens · ${entry.scrobbles} scrobbles` : null,
+              entry.last_played ? `last played ${lastPlayed(entry.last_played)}` : null,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>

@@ -25,6 +25,8 @@ export type Entry = {
   today_note: string;
   /** Discovered after the fact: never part of the original shortlist. */
   added_later: boolean;
+  /** When you last played it (ISO, UTC), from your listening history; null when unknown. */
+  last_played: string | null;
 };
 
 export type Link = { label: string; url: string };
@@ -48,13 +50,15 @@ export type List = {
 };
 
 /** `ranked`, `shortlist` and `dismissed` describe the original list; `today`
- * is today's ranking in order; `later` are the albums discovered since. */
+ * is today's ranking in order; `later` are the albums discovered since, and
+ * `later_dismissed` the ones of those you said no to. */
 export type ListWithEntries = List & {
   ranked: Entry[];
   shortlist: Entry[];
   dismissed: Entry[];
   today: Entry[];
   later: Entry[];
+  later_dismissed: Entry[];
 };
 
 export type View = "then" | "today";

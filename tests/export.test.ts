@@ -12,12 +12,12 @@ const entry = (over: Partial<Entry>): Entry => ({
   spotify_url: "https://open.spotify.com/album/a", bandcamp_url: "",
   tracks: [{ id: "t1", name: "Taxes", track_number: 1, duration_ms: 1 }, { id: "t2", name: "Trinidad", track_number: 2, duration_ms: 1 }],
   picks: [], blurb: "", scrobbles: null, listens: null,
-  today_position: null, today_note: "", added_later: false, ...over,
+  today_position: null, today_note: "", added_later: false, last_played: null, ...over,
 });
 
 const list = (ranked: Entry[], intro = "", links: ListWithEntries["links"] = [], unranked_after: number | null = null): ListWithEntries => ({
   id: 1, year: 2026, title: "Favorite albums of 2026", intro, published: true, links, unranked_after, ranked, shortlist: [], dismissed: [],
-  today_started: false, today_published: false, today_intro: "", today_links: [], today_unranked_after: null, today: [], later: [],
+  today_started: false, today_published: false, today_intro: "", today_links: [], today_unranked_after: null, today: [], later: [], later_dismissed: [],
 });
 
 describe("paragraphs", () => {

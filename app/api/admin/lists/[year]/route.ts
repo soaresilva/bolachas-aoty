@@ -6,11 +6,15 @@ import { Invalid, deleteList, ensureList, getListWithEntries, updateList } from 
 
 type Ctx = RouteContext<"/api/admin/lists/[year]">;
 
-export const GET = adminRoute(async (_request, ctx: Ctx) => {
-  const year = parseYear((await ctx.params).year);
-  await ensureList(getDb(), year);
-  return Response.json(await getListWithEntries(getDb(), year));
-});
+// The import token may read a list too: aoty_history.py needs what's on it.
+export const GET = adminRoute(
+  async (_request, ctx: Ctx) => {
+    const year = parseYear((await ctx.params).year);
+    await ensureList(getDb(), year);
+    return Response.json(await getListWithEntries(getDb(), year));
+  },
+  { allowBearer: true },
+);
 
 export const PATCH = adminRoute(async (request, ctx: Ctx) => {
   const year = parseYear((await ctx.params).year);

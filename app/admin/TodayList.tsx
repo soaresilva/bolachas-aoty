@@ -25,7 +25,7 @@ export function TodayList({ list, busy, run, setList }: Props) {
     );
   }
 
-  const place = (id: number, to: number | "off") =>
+  const place = (id: number, to: number | "off" | "later" | "dismissed" | "shortlist") =>
     run(() => api(`/api/admin/entries/${id}/today`, { method: "POST", body: { place: to } }));
 
   function onReorder(ids: number[]) {
@@ -35,16 +35,21 @@ export function TodayList({ list, busy, run, setList }: Props) {
   }
 
   const off = (entries: Entry[]) => entries.filter((e) => e.today_position === null);
-  const pool = [
-    { title: "On the list at the time", entries: dropped(list).map((d) => d.entry), note: (e: Entry) => `was #${e.position}` },
-    { title: "Discovered later", entries: off(list.later), note: undefined },
-    { title: "Shortlisted at the time", entries: off(list.shortlist), note: undefined },
-    { title: "Dismissed at the time", entries: off(list.dismissed), note: undefined },
-  ];
-
   const addAt = (e: Entry) => (
     <PlaceInput key={list.today.length} label="Add at #" defaultValue={list.today.length + 1} current={null} busy={busy} onPlace={(n) => place(e.id, n)} />
   );
+  const action = (e: Entry, to: "later" | "dismissed" | "shortlist", text: string, title?: string) => (
+    <button className={button} disabled={busy} title={title} onClick={() => place(e.id, to)}>{text}</button>
+  );
+  const foundLater = (e: Entry) =>
+    action(e, "later", "Found later", "Not a candidate at the time: move it to Discovered later");
+  const pool: { title: string; entries: Entry[]; note?: (e: Entry) => string; actions: (e: Entry) => React.ReactNode }[] = [
+    { title: "On the list at the time", entries: dropped(list).map((d) => d.entry), note: (e: Entry) => `was #${e.position}`, actions: addAt },
+    { title: "Discovered later", entries: off(list.later), actions: (e: Entry) => <>{addAt(e)}{action(e, "dismissed", "Dismiss")}</> },
+    { title: "Shortlisted at the time", entries: off(list.shortlist), actions: (e: Entry) => <>{addAt(e)}{foundLater(e)}</> },
+    { title: "Dismissed at the time", entries: off(list.dismissed), actions: (e: Entry) => <>{addAt(e)}{foundLater(e)}</> },
+    { title: "Dismissed later", entries: list.later_dismissed, actions: (e: Entry) => action(e, "shortlist", "Restore") },
+  ];
 
   return (
     <>
@@ -84,7 +89,7 @@ export function TodayList({ list, busy, run, setList }: Props) {
                   {group.entries.map((e) => (
                     <li key={e.id}>
                       <EntryRow entry={e} view="today" rank={null} note={group.note?.(e)} busy={busy} run={run}>
-                        {addAt(e)}
+                        {group.actions(e)}
                       </EntryRow>
                     </li>
                   ))}

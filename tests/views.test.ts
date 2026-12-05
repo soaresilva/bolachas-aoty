@@ -15,7 +15,7 @@ function entry(then: number | null, now: number | null, over: Partial<Entry> = {
     id: n, status: then === null ? "shortlist" : "ranked", position: then, spotify_album_id: `a${n}`,
     artist: `Artist ${n}`, album: `Album ${n}`, label: "", release_date: "2021-01-01", cover_url: "https://i.scdn.co/image/x",
     spotify_url: `https://open.spotify.com/album/a${n}`, bandcamp_url: "", tracks: [], picks: [], blurb: "",
-    scrobbles: null, listens: null, today_position: now, today_note: "", added_later: false, ...over,
+    scrobbles: null, listens: null, today_position: now, today_note: "", added_later: false, last_played: null, ...over,
   };
 }
 
@@ -25,7 +25,7 @@ function list(entries: Entry[], over: Partial<ListWithEntries> = {}): ListWithEn
     links: [{ label: "Then playlist", url: "https://example.com/then" }], unranked_after: null,
     today_started: true, today_published: true, today_intro: "", today_links: [], today_unranked_after: null,
     ranked: entries.filter((e) => e.status === "ranked").sort((a, b) => a.position! - b.position!),
-    shortlist: [], dismissed: [], later: [],
+    shortlist: [], dismissed: [], later: [], later_dismissed: [],
     today: entries.filter((e) => e.today_position !== null).sort((a, b) => a.today_position! - b.today_position!),
     ...over,
   };

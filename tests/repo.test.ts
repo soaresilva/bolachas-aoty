@@ -175,7 +175,7 @@ describe("import", () => {
   });
 
   it("rejects a payload from a future contract version", () => {
-    expect(importSchema.safeParse({ ...fixture, version: 3 }).success).toBe(false);
+    expect(importSchema.safeParse({ ...fixture, version: 4 }).success).toBe(false);
   });
 
   it("a v1 payload can't carry ranks or null play counts", () => {

@@ -90,3 +90,7 @@ BEGIN
       UNIQUE (list_id, today_position) DEFERRABLE INITIALLY DEFERRED;
   END IF;
 END $$;
+
+-- When you last played the album, from your whole listening history
+-- (spotify-curator's aoty_history.py, contract v3). NULL when unknown.
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS last_played timestamptz;

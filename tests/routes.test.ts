@@ -90,9 +90,10 @@ describe("auth on every admin route", () => {
     expect((await placeOnToday(req({ place: 1 }, anon), entry(1))).status).toBe(401);
   });
 
-  it("the import token opens only the import route", async () => {
+  it("the import token opens only the import route and reading a list", async () => {
     const bearer = { authorization: "Bearer tok" };
-    expect((await getList(req(undefined, bearer), year)).status).toBe(401);
+    expect((await getList(req(undefined, bearer), year)).status).toBe(200);
+    expect((await patchList(req({ published: true }, bearer), year)).status).toBe(401);
     expect((await importRoute(req(fixture, bearer), {})).status).toBe(200);
     expect((await startToday(req({}, bearer), year)).status).toBe(401);
     expect((await placeOnToday(req({ place: 1 }, bearer), entry(1))).status).toBe(401);
@@ -183,7 +184,7 @@ describe("admin flow", () => {
     expect((await patchEntry(req({ unknown_field: 1 }), entry(jeff))).status).toBe(400);
     expect((await patchEntry(req("{not json"), entry(jeff))).status).toBe(400);
     expect((await order(req({ ids: [jeff, jeff] }), year)).status).toBe(400);
-    expect((await importRoute(req({ ...fixture, version: 3 }, { authorization: "Bearer tok" }), {})).status).toBe(400);
+    expect((await importRoute(req({ ...fixture, version: 4 }, { authorization: "Bearer tok" }), {})).status).toBe(400);
     expect((await place(req({ place: 1 }), entry(9999))).status).toBe(404);
     expect((await getList(req(), { params: Promise.resolve({ year: "nope" }) })).status).toBe(404);
   });

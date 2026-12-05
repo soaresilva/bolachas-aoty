@@ -8,7 +8,7 @@ import type { ListWithEntries, View } from "./types";
  * also needs its own switch), candidates left out. */
 export function publicList(list: ListWithEntries | null, view: View): ListWithEntries | null {
   if (!list?.published || (view === "today" && !list.today_published)) return null;
-  return { ...list, today: view === "today" ? list.today : [], shortlist: [], dismissed: [], later: [] };
+  return { ...list, today: view === "today" ? list.today : [], shortlist: [], dismissed: [], later: [], later_dismissed: [] };
 }
 
 /** The list as the public sees it.
