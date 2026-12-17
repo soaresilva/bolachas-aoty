@@ -57,7 +57,10 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
   const all = [...data.ranked, ...data.shortlist, ...data.dismissed];
 
   return (
-    <main className="mx-auto max-w-5xl space-y-10 px-4 py-8 pb-32">
+    // No scroll anchoring: a rating re-sorts the shortlist, and the browser
+    // would scroll along with the rated show to its new place. The page
+    // stays put instead, so the next show to rate is where it was.
+    <main className="mx-auto max-w-5xl space-y-10 px-4 py-8 pb-32 [overflow-anchor:none]">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-zinc-500">
           Bolachas · admin · shows ·{" "}
