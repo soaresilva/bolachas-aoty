@@ -206,10 +206,17 @@ export function EntryRow({
       <div className="flex flex-wrap items-center gap-3">
         {handle}
         {rank !== null && <span className="w-8 text-right font-mono text-lg tabular-nums text-zinc-500">{rank}</span>}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={entry.cover_url} alt="" width={56} height={56} className="size-14 rounded-sm bg-zinc-800 object-cover" />
+        {/* The cover and the title open the album's own page (Spotify, or Bandcamp for albums not on it). */}
+        <a href={entry.spotify_url} target="_blank" rel="noreferrer" className="shrink-0" aria-label={`${entry.artist}, ${entry.album} on ${linkSite(entry.spotify_url)}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={entry.cover_url} alt="" width={56} height={56} className="size-14 rounded-sm bg-zinc-800 object-cover hover:opacity-80" />
+        </a>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{entry.artist} · <span className="italic">{entry.album}</span></p>
+          <p className="truncate font-medium">
+            <a href={entry.spotify_url} target="_blank" rel="noreferrer" className="hover:underline" title={`Open on ${linkSite(entry.spotify_url)}`}>
+              {entry.artist} · <span className="italic">{entry.album}</span>
+            </a>
+          </p>
           <p className="truncate text-sm text-zinc-500">
             {[
               entry.label,
