@@ -9,7 +9,7 @@ import { GET as getYearRoute } from "@/app/api/admin/shows/years/[year]/route";
 import { SESSION_COOKIE, createSession } from "@/lib/auth";
 import { setDb } from "@/lib/db";
 import { addShow, getShowYear, importShows, listShowYears, placeShow, reorderShows, updateShow } from "@/lib/repo";
-import { type ImportedShow, fetchAttended, festivalFrom, isoDate, toShow } from "@/lib/setlistfm";
+import { type ImportedShow, fetchAttended, isoDate, toShow } from "@/lib/setlistfm";
 import { showDateParts, showPlace } from "@/lib/text";
 import { testDb } from "./helpers";
 
@@ -42,7 +42,6 @@ function show(over: Partial<ImportedShow> = {}): ImportedShow {
     venue: "TivoliVredenburg",
     city: "Utrecht",
     country: "Netherlands",
-    festival: "",
     setlist_url: `https://www.setlist.fm/setlist/a/2026/x-${n}.html`,
     ...over,
   };
@@ -67,13 +66,6 @@ describe("setlist.fm data", () => {
     expect(isoDate("2026-10-24")).toBeNull();
   });
 
-  it("takes a tour named like a festival as the festival", () => {
-    expect(festivalFrom("Left of the Dial Festival 2026")).toBe("Left of the Dial Festival 2026");
-    expect(festivalFrom("Rock Fest 2019")).toBe("Rock Fest 2019");
-    expect(festivalFrom("The Manifest Tour")).toBe("");
-    expect(festivalFrom("")).toBe("");
-  });
-
   it("turns a setlist into a show, or null without the essentials", () => {
     const setlist = {
       id: "63de4613",
@@ -85,7 +77,7 @@ describe("setlist.fm data", () => {
     };
     expect(toShow(setlist)).toEqual({
       setlist_id: "63de4613", artist: "Omertà", event_date: "2026-10-24", venue: "EKKO", city: "Utrecht",
-      country: "Netherlands", festival: "Left of the Dial Festival 2026", setlist_url: setlist.url,
+      country: "Netherlands", setlist_url: setlist.url,
     });
     expect(toShow({ ...setlist, url: "javascript:alert(1)" })?.setlist_url).toBe("");
     expect(toShow({ ...setlist, eventDate: "00-00-2026" })).toBeNull();
@@ -160,7 +152,7 @@ describe("importing shows", () => {
   });
 
   it("a re-import refreshes setlist.fm's fields and keeps every edit", async () => {
-    const a = show({ festival: "Left of the Dial Festival 2026" });
+    const a = show();
     const b = show();
     await importShows(t.db, [a, b]);
     const [first] = (await getShowYear(t.db, 2026)).shortlist;
@@ -170,14 +162,13 @@ describe("importing shows", () => {
     await placeShow(t.db, other.id, "dismissed");
 
     const result = await importShows(t.db, [
-      { ...a, venue: "Ronda", festival: "Something Else Fest" },
-      { ...b, festival: "Found Fest" },
+      { ...a, venue: "Ronda" },
+      b,
     ]);
     expect(result).toMatchObject({ created: 0, updated: 2 });
     const year = await getShowYear(t.db, 2026);
     expect(year.ranked[0]).toMatchObject({ id: first.id, position: 1, rating: 7, stage: "Ronda", festival: "Left of the Dial", venue: "Ronda" });
-    // An empty festival is filled; the dismissal stays.
-    expect(year.dismissed[0]).toMatchObject({ id: other.id, festival: "Found Fest" });
+    expect(year.dismissed[0]).toMatchObject({ id: other.id });
   });
 
   it("the same setlist twice in one import counts once", async () => {

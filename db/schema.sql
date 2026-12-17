@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS shows (
   venue        text NOT NULL DEFAULT '',
   city         text NOT NULL DEFAULT '',
   country      text NOT NULL DEFAULT '',
-  -- Filled from setlist.fm's tour name when it names a festival, else by hand.
+  -- Set in the admin: the setlist.fm API doesn't say.
   festival     text NOT NULL DEFAULT '',
   stage        text NOT NULL DEFAULT '',
   setlist_url  text NOT NULL DEFAULT '',

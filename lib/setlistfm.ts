@@ -1,7 +1,8 @@
 // The setlist.fm API (https://api.setlist.fm/docs/1.0/): the shows you marked
 // as attended. Needs an API key (setlist.fm → Settings → API). It has no
-// field for your own notes on a show or for festival stages, so ratings and
-// stages are set in the admin.
+// field for your own notes on a show, for the festival a set was part of or
+// for its stage (the website shows the festival; the API doesn't give it),
+// so ratings, festivals and stages are set in the admin.
 
 const API = "https://api.setlist.fm/rest/1.0";
 /** A standard key allows 2 requests a second (and 1440 a day); each page is 20 shows. */
@@ -18,7 +19,6 @@ type ApiSetlist = {
   url?: string;
   artist?: { name?: string };
   venue?: { name?: string; city?: { name?: string; country?: { name?: string } } };
-  tour?: { name?: string };
 };
 type ApiPage = { total?: number; page?: number; itemsPerPage?: number; setlist?: ApiSetlist[] };
 
@@ -30,7 +30,6 @@ export type ImportedShow = {
   venue: string;
   city: string;
   country: string;
-  festival: string;
   setlist_url: string;
 };
 
@@ -41,13 +40,6 @@ export function isoDate(eventDate: string): string | null {
   const iso = `${m[3]}-${m[2]}-${m[1]}`;
   const parsed = new Date(`${iso}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(iso) ? iso : null;
-}
-
-/** The festival a setlist was part of, as far as the API tells: setlist.fm
- * shows the festival where it would show the tour, and the API only has the
- * tour, so a tour named like a festival is taken as one. */
-export function festivalFrom(tour: string): string {
-  return /festival|\bfest\b/i.test(tour) ? tour.trim() : "";
 }
 
 /** A setlist as a show, or null when it lacks an id, an artist or a real date. */
@@ -62,7 +54,6 @@ export function toShow(s: ApiSetlist): ImportedShow | null {
     venue: s.venue?.name?.trim() ?? "",
     city: s.venue?.city?.name?.trim() ?? "",
     country: s.venue?.city?.country?.name?.trim() ?? "",
-    festival: festivalFrom(s.tour?.name ?? ""),
     setlist_url: s.url?.startsWith("https://") ? s.url : "",
   };
 }

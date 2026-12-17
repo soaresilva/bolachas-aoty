@@ -485,9 +485,8 @@ async function writeShowOrder(db: Db, year: number, order: number[]) {
 
 /** Brings in the shows attended on setlist.fm. New ones land on their
  * year's shortlist. Ones already here get setlist.fm's artist, date, venue,
- * city, country and link again; the festival is only filled while it's
- * empty, and status, rank, stage and rating are never touched, so
- * re-importing is always safe. A ranked show whose date moved to another
+ * city, country and link again; status, rank, festival, stage and rating
+ * are never touched, so re-importing is always safe. A ranked show whose date moved to another
  * year goes to that year's shortlist, and the old year closes the gap.
  * Shows no longer attended on setlist.fm stay. */
 export async function importShows(db: Db, imported: ImportedShow[]) {
@@ -505,14 +504,13 @@ export async function importShows(db: Db, imported: ImportedShow[]) {
     );
     for (const year of new Set(moved.map((r) => r.year))) await writeShowOrder(tx, year, await showOrder(tx, year));
     const upserted = await tx.query<{ inserted: boolean; year: number }>(
-      `INSERT INTO shows (setlist_id, artist, event_date, venue, city, country, festival, setlist_url)
-       SELECT setlist_id, artist, event_date, venue, city, country, festival, setlist_url
+      `INSERT INTO shows (setlist_id, artist, event_date, venue, city, country, setlist_url)
+       SELECT setlist_id, artist, event_date, venue, city, country, setlist_url
        FROM jsonb_to_recordset($1::jsonb) AS i(setlist_id text, artist text, event_date date, venue text,
-         city text, country text, festival text, setlist_url text)
+         city text, country text, setlist_url text)
        ON CONFLICT (setlist_id) DO UPDATE
          SET artist = EXCLUDED.artist, event_date = EXCLUDED.event_date, venue = EXCLUDED.venue,
              city = EXCLUDED.city, country = EXCLUDED.country, setlist_url = EXCLUDED.setlist_url,
-             festival = CASE WHEN shows.festival = '' THEN EXCLUDED.festival ELSE shows.festival END,
              updated_at = now()
        RETURNING (xmax = 0) AS inserted, year`,
       [rows],
