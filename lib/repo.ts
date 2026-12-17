@@ -584,3 +584,18 @@ export async function reorderShows(db: Db, year: number, ids: number[]) {
     await writeShowOrder(tx, year, ids);
   });
 }
+
+/** Sets one festival on several shows (a festival's sets, found by city and
+ * date in the admin). All or nothing: an unknown id changes no show. */
+export async function setShowsFestival(db: Db, ids: number[], festival: string) {
+  const unique = [...new Set(ids)];
+  return db.tx(async (tx) => {
+    const found = await tx.query<{ id: number }>("SELECT id FROM shows WHERE id = ANY($1::int[]) FOR UPDATE", [unique]);
+    if (found.length !== unique.length) {
+      const have = new Set(found.map((r) => r.id));
+      throw new NotFound(`no show ${unique.find((id) => !have.has(id))}`);
+    }
+    await tx.query("UPDATE shows SET festival = $2, updated_at = now() WHERE id = ANY($1::int[])", [unique, festival]);
+    return unique.length;
+  });
+}

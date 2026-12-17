@@ -4,7 +4,8 @@
 // albums, with shows imported from setlist.fm (or added by hand) and a
 // rating out of 10 on each.
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { byDay, festivalDay, festivalNames, festivalNeighbours } from "@/lib/shows";
 import { showDateParts, showPlace } from "@/lib/text";
 import type { Show, ShowYear } from "@/lib/types";
 import { PlaceInput, SortableList, api, button, input, useAdminData, type RunFn } from "../shared";
@@ -52,6 +53,8 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
     });
 
   const rated = data.ranked.filter((s) => s.rating !== null).length;
+  // Every show of the year: where an editor looks for the rest of a festival.
+  const all = [...data.ranked, ...data.shortlist, ...data.dismissed];
 
   return (
     <main className="mx-auto max-w-5xl space-y-10 px-4 py-8 pb-32">
@@ -100,7 +103,7 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
         </p>
         <SortableList entries={data.ranked} name={(s) => s.artist} onReorder={onReorder} busy={busy} empty="Nothing ranked yet. Add shows from the shortlist below.">
           {(s, i, handle) => (
-            <ShowRow show={s} busy={busy} run={run} handle={handle}>
+            <ShowRow show={s} all={all} busy={busy} run={run} handle={handle}>
               <button className={button} disabled={busy || i === 0} onClick={() => place(s.id, i)} aria-label="Move up">↑</button>
               <button className={button} disabled={busy || i === data.ranked.length - 1} onClick={() => place(s.id, i + 2)} aria-label="Move down">↓</button>
               <PlaceInput key={s.position} label="Move to #" defaultValue={s.position!} current={s.position} busy={busy} onPlace={(n) => place(s.id, n)} />
@@ -110,7 +113,7 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
         </SortableList>
       </section>
 
-      <AddShow year={year} busy={busy} run={run} onAdded={(s) => setNotice(s.year === year ? `Added ${s.artist} to the shortlist.` : `Added ${s.artist} to the ${s.year} shortlist.`)} />
+      <AddShow year={year} all={all} busy={busy} run={run} onAdded={(s) => setNotice(s.year === year ? `Added ${s.artist} to the shortlist.` : `Added ${s.artist} to the ${s.year} shortlist.`)} />
 
       <section>
         <h2 className="text-lg font-semibold">
@@ -120,7 +123,7 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
         <ul className="mt-4 divide-y divide-zinc-800 border-y border-zinc-800">
           {data.shortlist.map((s) => (
             <li key={s.id}>
-              <ShowRow show={s} busy={busy} run={run}>
+              <ShowRow show={s} all={all} busy={busy} run={run}>
                 <PlaceInput key={data.ranked.length} label="Add at #" defaultValue={data.ranked.length + 1} current={null} busy={busy} onPlace={(n) => place(s.id, n)} />
                 <button className={button} disabled={busy} onClick={() => place(s.id, "dismissed")}>Dismiss</button>
               </ShowRow>
@@ -160,12 +163,14 @@ function ShowDate({ date }: { date: string }) {
 
 function ShowRow({
   show,
+  all,
   busy,
   run,
   handle,
   children,
 }: {
   show: Show;
+  all: Show[];
   busy: boolean;
   run: RunFn;
   handle?: React.ReactNode;
@@ -196,7 +201,7 @@ function ShowRow({
           <button className={button} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Edit"}</button>
         </div>
       </div>
-      {open && <ShowEditor show={show} busy={busy} run={run} onDone={() => setOpen(false)} />}
+      {open && <ShowEditor show={show} all={all} busy={busy} run={run} onDone={() => setOpen(false)} />}
     </div>
   );
 }
@@ -258,26 +263,38 @@ function Rating({ show, run }: { show: Show; run: RunFn }) {
   );
 }
 
-function ShowEditor({ show, busy, run, onDone }: { show: Show; busy: boolean; run: RunFn; onDone: () => void }) {
+function ShowEditor({ show, all, busy, run, onDone }: { show: Show; all: Show[]; busy: boolean; run: RunFn; onDone: () => void }) {
   const [fields, setFields] = useState({
     festival: show.festival, stage: show.stage, artist: show.artist, event_date: show.event_date,
     venue: show.venue, city: show.city, country: show.country, setlist_url: show.setlist_url,
   });
   const byHand = show.setlist_id === null;
   const set = (k: keyof typeof fields) => (e: React.ChangeEvent<HTMLInputElement>) => setFields({ ...fields, [k]: e.target.value });
+  const near = festivalNeighbours(show, all);
+  // Starts with the shows that day that have no festival yet (or this one's already).
+  const [also, setAlso] = useState(
+    () => new Set(near.filter((s) => s.event_date === show.event_date && (!s.festival || s.festival === show.festival)).map((s) => s.id)),
+  );
+  const festival = fields.festival.trim();
+  // Shows that already have the festival need nothing.
+  const others = festival ? near.filter((s) => also.has(s.id) && s.festival !== festival).map((s) => s.id) : [];
 
   const save = () =>
     run(async () => {
       const body = byHand ? { ...fields, setlist_url: fields.setlist_url.trim() } : { festival: fields.festival, stage: fields.stage };
       await api(`/api/admin/shows/${show.id}`, { method: "PATCH", body });
+      if (others.length) await api("/api/admin/shows/festival", { method: "POST", body: { ids: others, festival } });
       onDone();
     });
 
   return (
     <div className="mt-3 grid gap-3 rounded-lg border border-zinc-800 bg-zinc-950 p-4 sm:grid-cols-2">
-      <ShowFields fields={fields} set={set} only={byHand ? undefined : ["festival", "stage"]} />
+      <ShowFields fields={fields} set={set} only={byHand ? undefined : ["festival", "stage"]} festivals={festivalNames(all)} />
+      {festival && near.length > 0 && <SameFestival show={show} near={near} festival={festival} also={also} setAlso={setAlso} />}
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <button className={button} disabled={busy || !fields.artist.trim() || !fields.event_date} onClick={save}>Save</button>
+        <button className={button} disabled={busy || !fields.artist.trim() || !fields.event_date} onClick={save}>
+          {others.length ? `Save, and set the festival on ${others.length} more` : "Save"}
+        </button>
         {!byHand && (
           <span className="text-sm text-zinc-500">
             Artist, date and venue come from setlist.fm: correct them{" "}
@@ -286,6 +303,67 @@ function ShowEditor({ show, busy, run, onDone }: { show: Show; busy: boolean; ru
         )}
       </div>
     </div>
+  );
+}
+
+/** The other shows in the city around this one's date, to give the same
+ * festival in one go: a checkbox per show, and one per day for all of it. */
+function SameFestival({
+  show,
+  near,
+  festival,
+  also,
+  setAlso,
+}: {
+  show: Show;
+  near: Show[];
+  festival: string;
+  also: Set<number>;
+  setAlso: (ids: Set<number>) => void;
+}) {
+  const toggle = (ids: number[], on: boolean) => {
+    const next = new Set(also);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    setAlso(next);
+  };
+  return (
+    <fieldset className="space-y-3 rounded-md border border-zinc-800 p-3 sm:col-span-2">
+      <legend className="px-1 text-sm text-zinc-400">
+        Also set “{festival}” on other shows in {show.city}, {festivalDay(near[0].event_date)} to {festivalDay(near[near.length - 1].event_date)}
+      </legend>
+      {byDay(near).map(([date, shows]) => {
+        const ids = shows.filter((s) => s.festival !== festival).map((s) => s.id);
+        const allOn = ids.every((id) => also.has(id));
+        return (
+          <div key={date}>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={allOn} disabled={ids.length === 0} onChange={() => toggle(ids, !allOn)} />
+              {festivalDay(date)}
+              {date === show.event_date && <span className="font-normal text-zinc-500">(this show&apos;s day)</span>}
+              <span className="font-normal text-zinc-500">· {shows.length} {shows.length === 1 ? "show" : "shows"}</span>
+            </label>
+            <ul className="mt-1 ml-6 space-y-0.5">
+              {shows.map((s) => (
+                <li key={s.id}>
+                  <label className="flex items-baseline gap-2 text-sm">
+                    {s.festival === festival ? (
+                      <input type="checkbox" checked disabled aria-label={`${s.artist} already has it`} />
+                    ) : (
+                      <input type="checkbox" checked={also.has(s.id)} onChange={(e) => toggle([s.id], e.target.checked)} />
+                    )}
+                    <span>
+                      {s.artist} <span className="text-zinc-500">· {s.venue || "no venue"}</span>
+                      {s.festival && s.festival !== festival && <span className="text-amber-400"> · now {s.festival}</span>}
+                      {s.festival === festival && <span className="text-emerald-400"> · already</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </fieldset>
   );
 }
 
@@ -306,22 +384,42 @@ function ShowFields({
   fields,
   set,
   only,
+  festivals = [],
 }: {
   fields: Fields;
   set: (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => void;
   only?: (keyof Fields)[];
+  /** Festival names already used, offered as you type one. */
+  festivals?: string[];
 }) {
-  return FIELD_LABELS.filter(([k]) => !only || only.includes(k)).map(([k, label, type]) => (
-    <label key={k} className="block">
-      <span className="text-sm text-zinc-400">{label}</span>
-      <input className={input} type={type ?? "text"} value={fields[k]} onChange={set(k)} placeholder={k === "setlist_url" ? "https://www.setlist.fm/setlist/…" : undefined} />
-    </label>
-  ));
+  const listId = useId();
+  return (
+    <>
+      {FIELD_LABELS.filter(([k]) => !only || only.includes(k)).map(([k, label, type]) => (
+        <label key={k} className="block">
+          <span className="text-sm text-zinc-400">{label}</span>
+          <input
+            className={input}
+            type={type ?? "text"}
+            value={fields[k]}
+            onChange={set(k)}
+            list={k === "festival" && festivals.length ? listId : undefined}
+            placeholder={k === "setlist_url" ? "https://www.setlist.fm/setlist/…" : undefined}
+          />
+        </label>
+      ))}
+      {festivals.length > 0 && (
+        <datalist id={listId}>
+          {festivals.map((f) => <option key={f} value={f} />)}
+        </datalist>
+      )}
+    </>
+  );
 }
 
 const EMPTY: Fields = { artist: "", event_date: "", venue: "", city: "", country: "", festival: "", stage: "", setlist_url: "" };
 
-function AddShow({ year, busy, run, onAdded }: { year: number; busy: boolean; run: RunFn; onAdded: (s: Show) => void }) {
+function AddShow({ year, all, busy, run, onAdded }: { year: number; all: Show[]; busy: boolean; run: RunFn; onAdded: (s: Show) => void }) {
   const [fields, setFields] = useState(EMPTY);
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => setFields({ ...fields, [k]: e.target.value });
   return (
@@ -339,7 +437,7 @@ function AddShow({ year, busy, run, onAdded }: { year: number; busy: boolean; ru
           });
         }}
       >
-        <ShowFields fields={fields} set={set} />
+        <ShowFields fields={fields} set={set} festivals={festivalNames(all)} />
         <div className="sm:col-span-2">
           <button className={button} disabled={busy || !fields.artist.trim() || !fields.event_date}>Add to the shortlist</button>
         </div>

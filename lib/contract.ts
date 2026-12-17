@@ -174,3 +174,8 @@ export const showPatchSchema = z
   })
   .partial()
   .strict();
+
+/** One festival set on several shows at once ('' clears it). */
+export const showFestivalSchema = z
+  .object({ ids: z.array(z.number().int().min(1)).min(1).max(500), festival: showText })
+  .strict();

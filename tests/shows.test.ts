@@ -3,12 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PATCH as patchShowRoute } from "@/app/api/admin/shows/[id]/route";
 import { POST as placeShowRoute } from "@/app/api/admin/shows/[id]/place/route";
 import { POST as importRoute } from "@/app/api/admin/shows/import/route";
+import { POST as festivalRoute } from "@/app/api/admin/shows/festival/route";
 import { POST as addShowRoute } from "@/app/api/admin/shows/route";
 import { POST as orderRoute } from "@/app/api/admin/shows/years/[year]/order/route";
 import { GET as getYearRoute } from "@/app/api/admin/shows/years/[year]/route";
 import { SESSION_COOKIE, createSession } from "@/lib/auth";
 import { setDb } from "@/lib/db";
-import { addShow, getShowYear, importShows, listShowYears, placeShow, reorderShows, updateShow } from "@/lib/repo";
+import { addShow, getShowYear, importShows, listShowYears, placeShow, reorderShows, setShowsFestival, updateShow } from "@/lib/repo";
+import { byDay, festivalDay, festivalNames, festivalNeighbours } from "@/lib/shows";
 import { type ImportedShow, fetchAttended, isoDate, toShow } from "@/lib/setlistfm";
 import { showDateParts, showPlace } from "@/lib/text";
 import { testDb } from "./helpers";
@@ -275,6 +277,7 @@ describe("show routes", () => {
       expect((await importRoute(req({}, headers), {})).status).toBe(401);
       expect((await patchShowRoute(req({ rating: 5 }, headers), id(1))).status).toBe(401);
       expect((await placeShowRoute(req({ place: 1 }, headers), id(1))).status).toBe(401);
+      expect((await festivalRoute(req({ ids: [1], festival: "x" }, headers), {})).status).toBe(401);
     }
   });
 
@@ -320,5 +323,66 @@ describe("show display", () => {
   it("splits the date and joins the place", () => {
     expect(showDateParts("2026-10-04")).toEqual({ month: "Oct", day: "4", year: "2026" });
     expect(showPlace({ venue: "EKKO", city: "", country: "Netherlands" })).toBe("EKKO · Netherlands");
+  });
+});
+
+describe("festivals", () => {
+  const at = (id: number, city: string, event_date: string, artist = `A${id}`, festival = "") => ({ id, city, event_date, artist, festival });
+
+  it("finds the other shows in the city within a few days, by date", () => {
+    const show = at(1, "Utrecht", "2026-11-06");
+    const all = [
+      show,
+      at(2, "utrecht ", "2026-11-08", "B"),
+      at(3, "Utrecht", "2026-11-05", "Z"),
+      at(4, "Utrecht", "2026-11-05", "A"),
+      at(5, "Rotterdam", "2026-11-06"),
+      at(6, "Utrecht", "2026-11-11"),
+      at(7, "Utrecht", "2026-11-02"),
+    ];
+    expect(festivalNeighbours(show, all).map((s) => s.id)).toEqual([7, 4, 3, 2]);
+    expect(festivalNeighbours(show, all, 1).map((s) => s.id)).toEqual([4, 3]);
+    expect(festivalNeighbours(at(8, " ", "2026-11-06"), [...all, at(9, "", "2026-11-06")])).toEqual([]);
+    // Across a month end too.
+    expect(festivalNeighbours(at(10, "Gent", "2026-07-31"), [at(11, "Gent", "2026-08-02")]).map((s) => s.id)).toEqual([11]);
+  });
+
+  it("groups by day, names a day, and lists the names in use", () => {
+    expect(byDay([at(1, "U", "2026-11-05"), at(2, "U", "2026-11-05"), at(3, "U", "2026-11-06")]).map(([d, s]) => [d, s.length])).toEqual([
+      ["2026-11-05", 2],
+      ["2026-11-06", 1],
+    ]);
+    expect(festivalDay("2026-11-06")).toBe("Fri 6 Nov");
+    expect(festivalNames([{ festival: "Le Guess Who? 2026" }, { festival: "" }, { festival: "Left of the Dial 2026" }, { festival: "Le Guess Who? 2026" }])).toEqual([
+      "Le Guess Who? 2026",
+      "Left of the Dial 2026",
+    ]);
+  });
+
+  it("sets one festival on several shows, or on none if one is unknown", async () => {
+    await importShows(t.db, [show(), show(), show()]);
+    const [a, b, c] = (await getShowYear(t.db, 2026)).shortlist;
+    await updateShow(t.db, c.id, { festival: "Other" });
+    expect(await setShowsFestival(t.db, [a.id, b.id, a.id], "Le Guess Who? 2026")).toBe(2);
+    await expect(setShowsFestival(t.db, [c.id, 9999], "Nope")).rejects.toThrow(/9999/);
+    const festivals = Object.fromEntries((await getShowYear(t.db, 2026)).shortlist.map((s) => [s.id, s.festival]));
+    expect(festivals).toEqual({ [a.id]: "Le Guess Who? 2026", [b.id]: "Le Guess Who? 2026", [c.id]: "Other" });
+    // A re-import leaves festivals alone.
+    await importShows(t.db, (await t.db.query<ImportedShow>(
+      "SELECT setlist_id, artist, to_char(event_date, 'YYYY-MM-DD') AS event_date, venue, city, country, setlist_url FROM shows",
+    )));
+    expect((await getShowYear(t.db, 2026)).shortlist.filter((s) => s.festival).length).toBe(3);
+  });
+
+  it("the route sets it, trims it, and refuses bad input", async () => {
+    const req = (body: unknown) =>
+      new Request("http://test/api", { method: "POST", headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body) });
+    const { id } = await addShow(t.db, { artist: "A", event_date: "2026-05-05", venue: "", city: "", country: "", festival: "", stage: "", setlist_url: "" });
+    const res = await festivalRoute(req({ ids: [id], festival: "  Pitch 2026 " }), {});
+    expect(await res.json()).toEqual({ updated: 1 });
+    expect((await getShowYear(t.db, 2026)).shortlist[0].festival).toBe("Pitch 2026");
+    expect((await festivalRoute(req({ ids: [], festival: "x" }), {})).status).toBe(400);
+    expect((await festivalRoute(req({ ids: [id] }), {})).status).toBe(400);
+    expect((await festivalRoute(req({ ids: [9999], festival: "x" }), {})).status).toBe(404);
   });
 });
