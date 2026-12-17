@@ -6,7 +6,8 @@
 const API = "https://api.setlist.fm/rest/1.0";
 /** A standard key allows 2 requests a second (and 1440 a day); each page is 20 shows. */
 const PAGE_GAP_MS = 600;
-const MAX_PAGES = 200;
+/** Pages one call reads: with the gaps and setlist.fm's answers, well inside a 60 s function. */
+export const PAGES_PER_BATCH = 8;
 
 /** setlist.fm refused, never answered, or isn't configured. Shown in the admin. */
 export class SetlistFmError extends Error {}
@@ -82,33 +83,42 @@ async function getPage(url: string, key: string, fetchFn: typeof fetch, wait: ty
   return res;
 }
 
-/** Every show the user (SETLISTFM_USER) marked as attended, newest first.
+/** The shows the user (SETLISTFM_USER) marked as attended, newest first,
+ * `pages` pages from page `from` on. `next` is the page to go on from, null
+ * when there are no more; `total` is how many setlist.fm has in all.
  * `skipped` counts setlists without a full date (setlist.fm allows some). */
-export async function fetchAttended({ fetchFn = fetch, wait = sleep } = {}): Promise<{ shows: ImportedShow[]; skipped: number }> {
+export async function fetchAttended({ from = 1, pages = PAGES_PER_BATCH, fetchFn = fetch, wait = sleep } = {}): Promise<{
+  shows: ImportedShow[];
+  skipped: number;
+  next: number | null;
+  total: number;
+}> {
   const key = process.env.SETLISTFM_API_KEY;
   const user = process.env.SETLISTFM_USER;
   if (!key || !user) throw new SetlistFmError("Set SETLISTFM_API_KEY and SETLISTFM_USER to import from setlist.fm");
   const shows: ImportedShow[] = [];
   let skipped = 0;
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    if (page > 1) await wait(PAGE_GAP_MS);
+  let total = 0;
+  for (let page = from; page < from + pages; page++) {
+    if (page > from) await wait(PAGE_GAP_MS);
     const res = await getPage(`${API}/user/${encodeURIComponent(user)}/attended?p=${page}`, key, fetchFn, wait);
     // setlist.fm answers 404 for a page past the end, and for a user with nothing attended.
     if (res.status === 404) {
       if (page === 1) throw new SetlistFmError(`setlist.fm has no attended shows for ${user}`);
-      break;
+      return { shows, skipped, next: null, total };
     }
     if (res.status === 401 || res.status === 403) throw new SetlistFmError(`setlist.fm refused the API key (${res.status})`);
     if (res.status === 429) throw new SetlistFmError("setlist.fm's rate limit was hit (429): try again in a minute, or tomorrow if the day's 1440 requests are used up");
     if (!res.ok) throw new SetlistFmError(`setlist.fm ${res.status} on page ${page}`);
     const data: ApiPage = await res.json();
+    total = data.total ?? 0;
     const items = data.setlist ?? [];
     for (const s of items) {
       const show = toShow(s);
       if (show) shows.push(show);
       else skipped++;
     }
-    if (items.length === 0 || page * (data.itemsPerPage ?? 20) >= (data.total ?? 0)) break;
+    if (items.length === 0 || page * (data.itemsPerPage ?? 20) >= total) return { shows, skipped, next: null, total };
   }
-  return { shows, skipped };
+  return { shows, skipped, next: from + pages, total };
 }

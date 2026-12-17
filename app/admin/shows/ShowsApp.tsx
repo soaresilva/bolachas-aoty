@@ -10,6 +10,7 @@ import type { Show, ShowYear } from "@/lib/types";
 import { PlaceInput, SortableList, api, button, input, useAdminData, type RunFn } from "../shared";
 
 type Place = number | "shortlist" | "dismissed";
+type ImportBatch = { created: number; updated: number; years: number[]; skipped: number; next: number | null; total: number };
 
 export function ShowsApp({ year, years }: { year: number; years: number[] }) {
   const { data, setData, error, busy, run } = useAdminData<ShowYear>(`/api/admin/shows/years/${year}`);
@@ -28,14 +29,26 @@ export function ShowsApp({ year, years }: { year: number; years: number[] }) {
 
   const importAll = () =>
     run(async () => {
-      setNotice(null);
-      const r: { created: number; updated: number; years: number[]; skipped: number } = await api("/api/admin/shows/import", { method: "POST" });
-      const span = r.years.length ? ` (${r.years[0]}${r.years.length > 1 ? `–${r.years[r.years.length - 1]}` : ""})` : "";
-      setNotice(
-        `Imported ${r.created + r.updated} shows${span}: ${r.created} new, ${r.updated} already here.` +
-          (r.skipped ? ` ${r.skipped} without a full date were left out.` : "") +
-          (r.created ? " Reload to see new years in the links above." : ""),
-      );
+      // A batch of pages per request, until setlist.fm has no more. Each
+      // batch is saved as it comes, so stopping halfway loses nothing.
+      const sum = { created: 0, updated: 0, skipped: 0, years: new Set<number>() };
+      let page: number | null = 1;
+      while (page !== null) {
+        if (page > 1) await new Promise((resolve) => setTimeout(resolve, 600)); // setlist.fm: 2 requests a second
+        const r: ImportBatch = await api("/api/admin/shows/import", { method: "POST", body: { page } });
+        sum.created += r.created;
+        sum.updated += r.updated;
+        sum.skipped += r.skipped;
+        r.years.forEach((y) => sum.years.add(y));
+        page = r.next;
+        const years = [...sum.years].sort((a, b) => a - b);
+        const span = years.length ? ` (${years[0]}${years.length > 1 ? `–${years[years.length - 1]}` : ""})` : "";
+        setNotice(
+          `${page === null ? "Imported" : "Importing…"} ${sum.created + sum.updated} of ${r.total} shows${span}: ${sum.created} new, ${sum.updated} already here.` +
+            (sum.skipped ? ` ${sum.skipped} without a full date were left out.` : "") +
+            (page === null && sum.created ? " Reload to see new years in the links above." : ""),
+        );
+      }
     });
 
   const rated = data.ranked.filter((s) => s.rating !== null).length;

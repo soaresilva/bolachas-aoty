@@ -106,13 +106,33 @@ describe("setlist.fm data", () => {
     const waits: number[] = [];
     const result = await fetchAttended({ fetchFn, wait: async (ms) => void waits.push(ms) });
     expect(result.shows).toHaveLength(21);
-    expect(result.skipped).toBe(1);
+    expect(result).toMatchObject({ skipped: 1, next: null, total: 22 });
     expect(calls.map((c) => c.url)).toEqual([
       "https://api.setlist.fm/rest/1.0/user/someone/attended?p=1",
       "https://api.setlist.fm/rest/1.0/user/someone/attended?p=2",
     ]);
     expect(calls.every((c) => c.key === "key")).toBe(true);
     expect(waits.every((ms) => ms >= 500)).toBe(true);
+  });
+
+  it("reads a batch of pages at a time, saying where to go on", async () => {
+    vi.stubEnv("SETLISTFM_API_KEY", "key");
+    vi.stubEnv("SETLISTFM_USER", "someone");
+    const pages: number[] = [];
+    const fetchFn = (async (url: string) => {
+      const page = Number(new URL(url).searchParams.get("p"));
+      pages.push(page);
+      if (page > 5) return new Response("", { status: 404 });
+      return Response.json({ total: 100, page, itemsPerPage: 20, setlist: [{ id: `s${page}`, eventDate: "01-05-2025", artist: { name: "A" } }] });
+    }) as typeof fetch;
+    const first = await fetchAttended({ pages: 3, fetchFn, wait: async () => {} });
+    expect(first).toMatchObject({ next: 4, total: 100 });
+    expect(first.shows).toHaveLength(3);
+    const rest = await fetchAttended({ from: 4, pages: 3, fetchFn, wait: async () => {} });
+    expect(rest).toMatchObject({ next: null });
+    expect(pages).toEqual([1, 2, 3, 4, 5]);
+    // A page past the end (setlist.fm's 404) ends the import instead of failing it.
+    expect(await fetchAttended({ from: 6, fetchFn, wait: async () => {} })).toMatchObject({ shows: [], next: null });
   });
 
   it("retries once on the rate limit, then names it", async () => {

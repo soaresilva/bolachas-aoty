@@ -140,6 +140,9 @@ export const showDateSchema = z.iso.date().refine((d) => d >= "1950-01-01" && d 
 const showText = z.string().trim().max(200);
 const setlistUrl = z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]);
 
+/** One batch of the setlist.fm import: the page to start from (1 for the first). */
+export const showImportSchema = z.object({ page: z.number().int().min(1).max(1000).default(1) }).strict();
+
 /** A show added by hand (one that isn't on setlist.fm). */
 export const showAddSchema = z
   .object({
