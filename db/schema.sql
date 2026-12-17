@@ -94,3 +94,34 @@ END $$;
 -- When you last played the album, from your whole listening history
 -- (spotify-curator's aoty_history.py, contract v3). NULL when unknown.
 ALTER TABLE entries ADD COLUMN IF NOT EXISTS last_played timestamptz;
+
+-- Live shows you went to (admin only for now): one row per artist's set,
+-- ranked per year like the albums. The year follows from the date.
+-- setlist_id is setlist.fm's id for the setlist (imported from your
+-- "attended" list); NULL for a show added by hand.
+CREATE TABLE IF NOT EXISTS shows (
+  id           serial PRIMARY KEY,
+  setlist_id   text UNIQUE,
+  event_date   date NOT NULL,
+  year         integer GENERATED ALWAYS AS (extract(year FROM event_date)::integer) STORED,
+  status       text NOT NULL DEFAULT 'shortlist' CHECK (status IN ('ranked', 'shortlist', 'dismissed')),
+  position     integer,
+  artist       text NOT NULL,
+  venue        text NOT NULL DEFAULT '',
+  city         text NOT NULL DEFAULT '',
+  country      text NOT NULL DEFAULT '',
+  -- Filled from setlist.fm's tour name when it names a festival, else by hand.
+  festival     text NOT NULL DEFAULT '',
+  stage        text NOT NULL DEFAULT '',
+  setlist_url  text NOT NULL DEFAULT '',
+  -- Your mark out of 10; NULL until you give one.
+  rating       smallint CHECK (rating BETWEEN 0 AND 10),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT shows_position_unique UNIQUE (year, position) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT shows_position_matches_status CHECK (
+    (status = 'ranked' AND position >= 1) OR (status <> 'ranked' AND position IS NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS shows_year_status ON shows (year, status, position);

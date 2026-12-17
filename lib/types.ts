@@ -66,3 +66,27 @@ export type View = "then" | "today";
 /** One ranked album on a published list. `position` is null where the list
  * doesn't show a number for it. */
 export type Appearance = { id: number; year: number; artist: string; album: string; position: number | null };
+
+/** A live show you went to: one artist's set, ranked within its year. */
+export type Show = {
+  id: number;
+  /** setlist.fm's setlist id; null for a show added by hand. */
+  setlist_id: string | null;
+  /** YYYY-MM-DD. */
+  event_date: string;
+  year: number;
+  status: Status;
+  position: number | null;
+  artist: string;
+  venue: string;
+  city: string;
+  country: string;
+  festival: string;
+  stage: string;
+  setlist_url: string;
+  /** Out of 10; null when not rated yet. */
+  rating: number | null;
+};
+
+/** A year's shows: the list in order, the candidates (best rated first) and the ones you said no to. */
+export type ShowYear = { year: number; ranked: Show[]; shortlist: Show[]; dismissed: Show[] };

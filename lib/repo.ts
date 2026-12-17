@@ -1,7 +1,8 @@
 import type { Candidate, ImportPayload } from "./contract";
 import type { Db } from "./db";
 import { checkPermutation, placeAt, without } from "./order";
-import type { Appearance, Entry, List, ListWithEntries } from "./types";
+import type { ImportedShow } from "./setlistfm";
+import type { Appearance, Entry, List, ListWithEntries, Show, ShowYear } from "./types";
 
 export class NotFound extends Error {}
 export class Invalid extends Error {}
@@ -424,4 +425,164 @@ export async function listPublishedAppearances(db: Db, scratchYear: number): Pro
      ORDER BY l.year DESC, e.position`,
     [scratchYear],
   );
+}
+
+// ---- Live shows (admin only). Same model as the albums: a ranked list per
+// year with positions exactly 1..N, a shortlist and a dismissed pile. The
+// year is the year of the show's date.
+
+const SHOW_COLUMNS = `id, setlist_id, to_char(event_date, 'YYYY-MM-DD') AS event_date, year, status, position,
+  artist, venue, city, country, festival, stage, setlist_url, rating`;
+
+/** Fields a show imported from setlist.fm gets from there, so only a show added by hand edits them. */
+const SETLIST_FIELDS = ["artist", "event_date", "venue", "city", "country", "setlist_url"] as const;
+
+/** A year's shows. The shortlist is best rated first, then by date. */
+export async function getShowYear(db: Db, year: number): Promise<ShowYear> {
+  const rows = await db.query<Show>(
+    `SELECT ${SHOW_COLUMNS} FROM shows WHERE year = $1
+     ORDER BY position NULLS LAST, rating DESC NULLS LAST, event_date, artist`,
+    [year],
+  );
+  return {
+    year,
+    ranked: rows.filter((s) => s.status === "ranked"),
+    shortlist: rows.filter((s) => s.status === "shortlist"),
+    dismissed: rows.filter((s) => s.status === "dismissed"),
+  };
+}
+
+/** Every year with a show, newest first. */
+export async function listShowYears(db: Db): Promise<number[]> {
+  const rows = await db.query<{ year: number }>("SELECT DISTINCT year FROM shows ORDER BY year DESC");
+  return rows.map((r) => r.year);
+}
+
+async function getShow(db: Db, id: number): Promise<Show> {
+  const [row] = await db.query<Show>(`SELECT ${SHOW_COLUMNS} FROM shows WHERE id = $1`, [id]);
+  if (!row) throw new NotFound(`no show ${id}`);
+  return row;
+}
+
+async function showOrder(db: Db, year: number): Promise<number[]> {
+  const rows = await db.query<{ id: number }>(
+    "SELECT id FROM shows WHERE year = $1 AND status = 'ranked' ORDER BY position",
+    [year],
+  );
+  return rows.map((r) => r.id);
+}
+
+/** writeOrder for a year's shows: `order` becomes the ranked list, #1 first. */
+async function writeShowOrder(db: Db, year: number, order: number[]) {
+  if (order.length === 0) return;
+  await db.query(
+    `UPDATE shows s SET status = 'ranked', position = v.ord, updated_at = now()
+     FROM unnest($2::int[]) WITH ORDINALITY AS v(id, ord)
+     WHERE s.id = v.id AND s.year = $1`,
+    [year, order],
+  );
+}
+
+/** Brings in the shows attended on setlist.fm. New ones land on their
+ * year's shortlist. Ones already here get setlist.fm's artist, date, venue,
+ * city, country and link again; the festival is only filled while it's
+ * empty, and status, rank, stage and rating are never touched, so
+ * re-importing is always safe. A ranked show whose date moved to another
+ * year goes to that year's shortlist, and the old year closes the gap.
+ * Shows no longer attended on setlist.fm stay. */
+export async function importShows(db: Db, imported: ImportedShow[]) {
+  const seen = new Set<string>();
+  const shows = imported.filter((s) => !seen.has(s.setlist_id) && seen.add(s.setlist_id));
+  const rows = JSON.stringify(shows);
+  return db.tx(async (tx) => {
+    const moved = await tx.query<{ year: number }>(
+      `UPDATE shows s SET status = 'shortlist', position = NULL, updated_at = now()
+       FROM jsonb_to_recordset($1::jsonb) AS i(setlist_id text, event_date date)
+       WHERE s.setlist_id = i.setlist_id AND s.status = 'ranked'
+         AND extract(year FROM i.event_date)::integer <> s.year
+       RETURNING s.year`,
+      [rows],
+    );
+    for (const year of new Set(moved.map((r) => r.year))) await writeShowOrder(tx, year, await showOrder(tx, year));
+    const upserted = await tx.query<{ inserted: boolean; year: number }>(
+      `INSERT INTO shows (setlist_id, artist, event_date, venue, city, country, festival, setlist_url)
+       SELECT setlist_id, artist, event_date, venue, city, country, festival, setlist_url
+       FROM jsonb_to_recordset($1::jsonb) AS i(setlist_id text, artist text, event_date date, venue text,
+         city text, country text, festival text, setlist_url text)
+       ON CONFLICT (setlist_id) DO UPDATE
+         SET artist = EXCLUDED.artist, event_date = EXCLUDED.event_date, venue = EXCLUDED.venue,
+             city = EXCLUDED.city, country = EXCLUDED.country, setlist_url = EXCLUDED.setlist_url,
+             festival = CASE WHEN shows.festival = '' THEN EXCLUDED.festival ELSE shows.festival END,
+             updated_at = now()
+       RETURNING (xmax = 0) AS inserted, year`,
+      [rows],
+    );
+    const created = upserted.filter((r) => r.inserted).length;
+    const years = [...new Set(upserted.map((r) => r.year))].sort((a, b) => a - b);
+    return { created, updated: upserted.length - created, years };
+  });
+}
+
+export type NewShow = Omit<Show, "id" | "setlist_id" | "year" | "status" | "position" | "rating">;
+
+/** Adds a show that isn't on setlist.fm to its year's shortlist. */
+export async function addShow(db: Db, show: NewShow): Promise<Show> {
+  const [{ id }] = await db.query<{ id: number }>(
+    `INSERT INTO shows (artist, event_date, venue, city, country, festival, stage, setlist_url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [show.artist, show.event_date, show.venue, show.city, show.country, show.festival, show.stage, show.setlist_url],
+  );
+  return getShow(db, id);
+}
+
+/** Changes a show's rating, festival or stage (and, on a show added by
+ * hand, the rest). A ranked show whose new date is in another year goes to
+ * that year's shortlist. Returns the show as it is now. */
+export async function updateShow(db: Db, id: number, patch: Partial<NewShow & { rating: number | null }>) {
+  return db.tx(async (tx) => {
+    const show = await getShow(tx, id);
+    if (show.setlist_id && SETLIST_FIELDS.some((f) => patch[f] !== undefined && patch[f] !== show[f])) {
+      throw new Invalid(`${SETLIST_FIELDS.join(", ")} come from setlist.fm: correct them there and import again`);
+    }
+    const next = { ...show, ...patch };
+    const leavesYear = Number(next.event_date.slice(0, 4)) !== show.year && show.status === "ranked";
+    await tx.query(
+      `UPDATE shows SET artist = $2, event_date = $3, venue = $4, city = $5, country = $6, festival = $7,
+         stage = $8, setlist_url = $9, rating = $10, updated_at = now(),
+         status = CASE WHEN $11 THEN 'shortlist' ELSE status END,
+         position = CASE WHEN $11 THEN NULL ELSE position END
+       WHERE id = $1`,
+      [
+        id, next.artist, next.event_date, next.venue, next.city, next.country, next.festival,
+        next.stage, next.setlist_url, next.rating, leavesYear,
+      ],
+    );
+    if (leavesYear) await writeShowOrder(tx, show.year, without(await showOrder(tx, show.year), id));
+    return getShow(tx, id);
+  });
+}
+
+/** Puts a show at a rank in its year (shifting the others), back on the
+ * shortlist, or dismissed. Returns its year. */
+export async function placeShow(db: Db, id: number, place: number | "shortlist" | "dismissed") {
+  return db.tx(async (tx) => {
+    const show = await getShow(tx, id);
+    const order = await showOrder(tx, show.year);
+    if (typeof place === "number") {
+      await writeShowOrder(tx, show.year, placeAt(order, id, place));
+    } else {
+      await tx.query("UPDATE shows SET status = $2, position = NULL, updated_at = now() WHERE id = $1", [id, place]);
+      await writeShowOrder(tx, show.year, without(order, id));
+    }
+    return show.year;
+  });
+}
+
+/** Drag-and-drop: `ids` must be exactly the year's ranked shows, in the new order. */
+export async function reorderShows(db: Db, year: number, ids: number[]) {
+  return db.tx(async (tx) => {
+    const problem = checkPermutation(await showOrder(tx, year), ids);
+    if (problem) throw new Invalid(problem);
+    await writeShowOrder(tx, year, ids);
+  });
 }

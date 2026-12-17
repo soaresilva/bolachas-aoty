@@ -1,50 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { matchesFilter, writingProgress, type Filter } from "@/lib/progress";
 import { formatLinks, parseLinks } from "@/lib/text";
 import type { Entry, ListWithEntries, View } from "@/lib/types";
-import { AddAlbum, EntryRow, PlaceInput, SortableList, api, button, input, type RunFn } from "./shared";
+import { AddAlbum, EntryRow, PlaceInput, SortableList, api, button, input, useAdminData, type RunFn } from "./shared";
 import { TodayList } from "./TodayList";
 
 type Place = number | "shortlist" | "dismissed";
 
 export function AdminApp({ year, view, years }: { year: number; view: View; years: number[] }) {
-  const [list, setList] = useState<ListWithEntries | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setList(await api(`/api/admin/lists/${year}`));
-  }, [year]);
-
-  useEffect(() => {
-    let current = true;
-    api(`/api/admin/lists/${year}`)
-      .then((data) => current && setList(data))
-      .catch((e) => current && setError(e.message));
-    return () => {
-      current = false;
-    };
-  }, [year]);
-
-  /** Runs a change, then reloads the list from the server (the source of truth). */
-  const run = useCallback(
-    async (fn: () => Promise<unknown>) => {
-      setBusy(true);
-      setError(null);
-      try {
-        await fn();
-      } catch (e) {
-        setError((e as Error).message);
-      } finally {
-        await load().catch((e) => setError(e.message));
-        setBusy(false);
-      }
-    },
-    [load],
-  );
+  const { data: list, setData: setList, error, busy, run } = useAdminData<ListWithEntries>(`/api/admin/lists/${year}`);
 
   const place = (id: number, to: Place) =>
     run(() => api(`/api/admin/entries/${id}/place`, { method: "POST", body: { place: to } }));
@@ -70,6 +37,7 @@ export function AdminApp({ year, view, years }: { year: number; view: View; year
           )}
         </p>
         <nav className="flex flex-wrap gap-2 text-sm">
+          <Link className={button} href={`/admin/shows?year=${year}`}>Shows</Link>
           <Link className={button} href={`/admin/preview?year=${year}&view=${view}`}>Preview</Link>
           {publicNow && <Link className={button} href={today ? `/${year}/today` : `/${year}`}>Public page</Link>}
           {(!today || list.today_started) && (
@@ -260,7 +228,7 @@ function RankedList({
         </div>
       )}
       {filter === "all" ? (
-        <SortableList entries={list.ranked} onReorder={onReorder} busy={busy} empty="Nothing ranked yet. Add albums from the shortlist below.">
+        <SortableList entries={list.ranked} name={(e) => e.album} onReorder={onReorder} busy={busy} empty="Nothing ranked yet. Add albums from the shortlist below.">
           {(e, i, handle) => (
             <EntryRow entry={e} busy={busy} run={run} handle={handle}>
               <button className={button} disabled={busy || i === 0} onClick={() => place(e.id, i)} aria-label="Move up">↑</button>

@@ -20,7 +20,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { placeTarget } from "@/lib/order";
 import type { SearchHit } from "@/lib/spotify";
 import { linkSite } from "@/lib/text";
@@ -45,6 +45,46 @@ export async function api(path: string, init?: { method?: string; body?: unknown
   return data;
 }
 
+/** A screen's data, loaded from `path`, and `run`: makes a change, then
+ * reloads from the server (the source of truth), showing any error. */
+export function useAdminData<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setData(await api(path));
+  }, [path]);
+
+  useEffect(() => {
+    let current = true;
+    api(path)
+      .then((d) => current && setData(d))
+      .catch((e) => current && setError(e.message));
+    return () => {
+      current = false;
+    };
+  }, [path]);
+
+  const run = useCallback(
+    async (fn: () => Promise<unknown>) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await fn();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        await load().catch((e) => setError(e.message));
+        setBusy(false);
+      }
+    },
+    [load],
+  );
+
+  return { data, setData, error, busy, run };
+}
+
 export const button =
   "rounded-md border border-zinc-700 px-2.5 py-1 text-sm text-zinc-200 hover:border-zinc-400 disabled:opacity-40";
 export const input =
@@ -54,18 +94,21 @@ export const input =
  * Dragging is off while `busy`: each drop saves the whole order and then
  * reloads, so a second drop mid-save could reach the server first (and be
  * overwritten by the older one) or be snapped back by the first reload. */
-export function SortableList({
+export function SortableList<T extends { id: number }>({
   entries,
   onReorder,
   busy,
   empty,
+  name: itemName,
   children,
 }: {
-  entries: Entry[];
+  entries: T[];
   onReorder: (ids: number[]) => void;
   busy: boolean;
   empty: string;
-  children: (entry: Entry, index: number, handle: React.ReactNode) => React.ReactNode;
+  /** What screen readers call an item: the album, the artist. */
+  name: (entry: T) => string;
+  children: (entry: T, index: number, handle: React.ReactNode) => React.ReactNode;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -81,8 +124,11 @@ export function SortableList({
     onReorder(arrayMove(ids, from, to));
   }
 
-  // Screen readers hear album names and places, not database ids.
-  const name = (id: UniqueIdentifier) => entries.find((e) => e.id === Number(id))?.album ?? "album";
+  // Screen readers hear names and places, not database ids.
+  const name = (id: UniqueIdentifier) => {
+    const entry = entries.find((e) => e.id === Number(id));
+    return entry ? itemName(entry) : "item";
+  };
   const at = (id: UniqueIdentifier) => ids.indexOf(Number(id)) + 1;
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${name(active.id)}, #${at(active.id)}.`,
@@ -96,7 +142,7 @@ export function SortableList({
       <SortableContext items={ids} strategy={verticalListSortingStrategy} disabled={busy}>
         <ol className="mt-4 divide-y divide-zinc-800 border-y border-zinc-800">
           {entries.map((e, i) => (
-            <SortableRow key={e.id} entry={e} busy={busy}>
+            <SortableRow key={e.id} id={e.id} name={itemName(e)} busy={busy}>
               {(handle) => children(e, i, handle)}
             </SortableRow>
           ))}
@@ -107,8 +153,8 @@ export function SortableList({
   );
 }
 
-function SortableRow({ entry, busy, children }: { entry: Entry; busy: boolean; children: (handle: React.ReactNode) => React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id });
+function SortableRow({ id, name, busy, children }: { id: number; name: string; busy: boolean; children: (handle: React.ReactNode) => React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <li
       ref={setNodeRef}
@@ -123,7 +169,7 @@ function SortableRow({ entry, busy, children }: { entry: Entry; busy: boolean; c
           {...attributes}
           {...listeners}
           className={`touch-none px-1 text-zinc-500 ${busy ? "cursor-wait opacity-40" : "cursor-grab hover:text-zinc-200 active:cursor-grabbing"}`}
-          aria-label={`Drag ${entry.album}`}
+          aria-label={`Drag ${name}`}
         >
           ⠿
         </button>,

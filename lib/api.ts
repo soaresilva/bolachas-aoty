@@ -1,6 +1,7 @@
 import { ZodError } from "zod";
 import { isAuthorized } from "./auth";
 import { Invalid, NotFound } from "./repo";
+import { SetlistFmError } from "./setlistfm";
 import { SpotifyError } from "./spotify";
 
 type Handler<C> = (request: Request, context: C) => Promise<Response>;
@@ -20,7 +21,7 @@ export function adminRoute<C>(handler: Handler<C>, { allowBearer = false } = {})
       if (e instanceof SyntaxError) return Response.json({ error: "body is not JSON" }, { status: 400 });
       if (e instanceof Invalid) return Response.json({ error: e.message }, { status: 400 });
       if (e instanceof NotFound) return Response.json({ error: e.message }, { status: 404 });
-      if (e instanceof SpotifyError) {
+      if (e instanceof SpotifyError || e instanceof SetlistFmError) {
         // Answering here means the platform no longer logs it as a crash.
         console.error(e);
         return Response.json({ error: e.message }, { status: 502 });

@@ -66,3 +66,16 @@ export function linkSite(url: string): string {
   if (host === "bandcamp.com" || host.endsWith(".bandcamp.com")) return "Bandcamp";
   return host;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A show's YYYY-MM-DD date in parts for display: "Oct", "24", "2026". */
+export function showDateParts(date: string) {
+  const [year, month, day] = date.split("-");
+  return { month: MONTHS[Number(month) - 1] ?? "", day: String(Number(day)), year };
+}
+
+/** Where a show was: "Venue · City · Country", leaving out what's missing. */
+export function showPlace(show: { venue: string; city: string; country: string }) {
+  return [show.venue, show.city, show.country].filter(Boolean).join(" · ");
+}

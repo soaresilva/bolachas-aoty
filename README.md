@@ -14,6 +14,8 @@ admin for building it. Next.js on Vercel, Postgres (Neon) for storage.
   - a draft preview and a publish toggle
   - an "Export for WordPress" HTML file
 
+- **Shows:** `/admin/shows` (the "Shows" button in the admin), live shows you went to, ranked per year the same way. Admin only for now; nothing about them is public. See "Live shows" below.
+
 The shortlist is seeded from Last.fm listening history by
 [spotify-curator](https://github.com/soaresilva/spotify-curator)'s
 `aoty_seed.py --push`. A list that's already finished (2025) comes in ranked
@@ -35,6 +37,16 @@ Albums discovered later also come from your listening history: spotify-curator's
 | Public when | `published` | `published` and `today_published` |
 
 The original stays editable, and editing it never moves today's ranking. Imports only write the list at the time. Movement is the plain difference between the two numbers, so a new album near the top shows everything below it as down one; no difference is computed from or to an unnumbered place. The derivation is in `lib/views.ts`. spotify-curator's `aoty_bandcamp.py` works from the year's TSV, so albums discovered later get their Bandcamp link by hand.
+
+## Live shows
+
+`/admin/shows?year=2026` ranks the year's live shows the way the admin ranks albums: drag-and-drop list, shortlist, dismissed. One show is one artist's set, so a festival day is several shows. Each has its artist, date, venue, city, country, festival, stage, a link to its setlist.fm page, and your rating out of 10, set with the slider on its row (it saves when you let go; × clears it). The shortlist is best rated first, then by date.
+
+**Import from setlist.fm** brings in every show you marked as attended there, each in the year of its date, through the setlist.fm API (`SETLISTFM_API_KEY`, `SETLISTFM_USER`). It reads 20 shows a request, under 2 requests a second, so one press imports the whole history; a standard key allows 1440 requests a day. New shows land on the shortlist. Re-importing is safe: shows already here get setlist.fm's artist, date, venue, city, country and link again, and keep their order, rating and stage. A ranked show whose date moved to another year goes to that year's shortlist. Shows you un-attend on setlist.fm stay here (dismiss them).
+
+The API has no field for your notes on a show, nor for festival stages, so ratings and stages are set here. It has no festival field either: a tour named like one ("Left of the Dial Festival 2026") is taken as the festival, filled only while the show has none, and anything else is typed in **Edit**. On an imported show, Edit changes the festival and stage only (correct the rest on setlist.fm and import again). **Add a show** is for one that isn't on setlist.fm, and everything on it stays editable.
+
+The SQL is in `lib/repo.ts` (table `shows` in `db/schema.sql`, positions 1..N per year), the API client in `lib/setlistfm.ts`. None of it is part of the spotify-curator import contract.
 
 ## How it fits together
 
@@ -70,6 +82,8 @@ aoty_seed.py                                 POST /api/admin/import  (Bearer AOT
 | `SPOTIFY_MARKET` | optional, default `NL` |
 | `FEATURED_YEAR` | optional, default `2026`; the year `/admin` edits, and where `/` goes while nothing is published |
 | `SITE_URL` | optional; absolute base URL for share cards (defaults to Vercel's production domain) |
+| `SETLISTFM_API_KEY` | setlist.fm API key (setlist.fm → Settings → API); used by the shows admin's "Import from setlist.fm" |
+| `SETLISTFM_USER` | the setlist.fm username whose attended shows are imported |
 
 Changing the password or the secret logs out every existing session.
 
@@ -122,6 +136,7 @@ What's covered:
 - `tests/today.test.ts`: starting copies once, re-ranking keeps 1..N and never moves the original (nor does a re-import move today's), later discoveries stay off the shortlist, the public gets no candidates, and upgrading a database with existing lists keeps every row (against `tests/fixtures/schema_v1.sql`, the schema before the today view).
 - `tests/views.test.ts`: the fallbacks, every movement case, the dropped list, and both public views rendered.
 - `tests/security-headers.test.ts`: the headers cover every path and `eval` is allowed only in development.
+- `tests/shows.test.ts`: reading setlist.fm's data and paging through it (fetch stubbed), import puts shows in their date's year and a re-import keeps your edits, ranking keeps 1..N within each year, a show whose date changes year leaves its old list without a gap, imported shows keep setlist.fm's fields, and the routes refuse anyone without a session (the import token too).
 
 Test files run one at a time (`fileParallelism: false` in `vitest.config.mts`): each DB suite starts its own PGlite, and several at once got OOM-killed on the Pi.
 

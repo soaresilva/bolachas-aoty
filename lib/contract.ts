@@ -131,3 +131,43 @@ export const addSchema = z.object({
   // "today": discovered after the fact, so keep it off the original shortlist.
   view: z.enum(["then", "today"]).optional(),
 });
+
+// Live shows (admin only). Not part of the spotify-curator contract.
+
+/** A real calendar day, YYYY-MM-DD, between 1950 and 2100. */
+export const showDateSchema = z.iso.date().refine((d) => d >= "1950-01-01" && d <= "2100-12-31", "date out of range");
+
+const showText = z.string().trim().max(200);
+const setlistUrl = z.union([z.literal(""), z.url({ protocol: /^https$/ }).max(500)]);
+
+/** A show added by hand (one that isn't on setlist.fm). */
+export const showAddSchema = z
+  .object({
+    artist: showText.min(1),
+    event_date: showDateSchema,
+    venue: showText.default(""),
+    city: showText.default(""),
+    country: showText.default(""),
+    festival: showText.default(""),
+    stage: showText.default(""),
+    setlist_url: setlistUrl.default(""),
+  })
+  .strict();
+
+/** Admin edits to a show. Only the fields present change. Artist, date,
+ * venue, city, country and link can only change on a show added by hand:
+ * an imported one gets them from setlist.fm. */
+export const showPatchSchema = z
+  .object({
+    rating: z.number().int().min(0).max(10).nullable(),
+    festival: showText,
+    stage: showText,
+    artist: showText.min(1),
+    event_date: showDateSchema,
+    venue: showText,
+    city: showText,
+    country: showText,
+    setlist_url: setlistUrl,
+  })
+  .partial()
+  .strict();
